@@ -51,6 +51,12 @@ describe("the gate", () => {
     expect(last.green).toBe(false);
   });
 
+  it("a test that passed is not listed as an error because of its name", () => {
+    const tests = step("tests", "console.log('✓ says the error'); console.log('× saves'); process.exit(1)");
+    expect(gate("full", `[${tests}]`).lines[0]).toBe("ERROR tests: × saves → logs/gate/tests.log");
+    expect(gate("full", `[${tests}]`).lines).toHaveLength(2);
+  });
+
   it("a step that dies in silence is red too", () => {
     const { status, lines } = gate("full", `[${step("mute", "process.exit(3)")}]`);
     expect(status).toBe(1);

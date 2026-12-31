@@ -20,7 +20,7 @@ export function errorsIn(text, max = 8) {
   });
   const own = lines.filter((l) => l.startsWith("ERROR"));
   const alike = lines.filter(
-    (l) => /\berror\b|\bFAIL\b|✗|×|AssertionError|\[warn\]/i.test(l) && !l.startsWith("ERROR"),
+    (l) => /\berror\b|\bFAIL\b|✗|×|AssertionError|\[warn\]/i.test(l) && !/^(?:ERROR|✓)/.test(l),
   );
   return (own.length > 0 ? own : alike).slice(0, max).map((l) => l.replace(/^ERROR\s*/, "").slice(0, 300));
 }
