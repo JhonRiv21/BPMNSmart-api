@@ -29,7 +29,7 @@ process.on("exit", () => rmSync(LOCK, { force: true }));
 
 let ok = false;
 try {
-  writeTestStack();
+  await writeTestStack();
   // What an interrupted run may have left.
   await stopDatabase("integration", TEST, { wipe: true });
   ensureNetwork(TEST);

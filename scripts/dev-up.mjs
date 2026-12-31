@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { completeDevVars } from "./lib/dev-vars.mjs";
 import { stopApi, PID } from "./lib/dev-process.mjs";
-import { API_PORT, databaseUrl, DEV, ensureNetwork, INSPECTOR_PORT, migrate, startDatabase } from "./lib/stack.mjs";
+import { API_PORT, databaseUrl, DEV, ensureNetwork, freePort, migrate, startDatabase } from "./lib/stack.mjs";
 import { report, run, seconds } from "./lib/steps.mjs";
 
 const started = Date.now();
@@ -42,7 +42,7 @@ await stopApi();
 const log = openSync(LOG, "w");
 const child = spawn(
   "node_modules/.bin/wrangler",
-  ["dev", "--ip", "127.0.0.1", "--port", String(API_PORT), "--inspector-port", String(INSPECTOR_PORT)],
+  ["dev", "--ip", "127.0.0.1", "--port", String(API_PORT), "--inspector-port", String(await freePort())],
   {
     // Its own group, so that stopping it also stops the workerd it starts.
     detached: true,

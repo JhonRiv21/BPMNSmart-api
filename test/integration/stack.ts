@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import postgres from "postgres";
 import { createTestHarness } from "wrangler";
 
@@ -13,13 +13,13 @@ const container = required("TEST_DATABASE_CONTAINER");
 export const WEB = "http://127.0.0.1:4910";
 
 // The Worker as it is deployed: bundled from wrangler.jsonc and served by workerd over a real port.
-export async function startWorker(variables: Record<string, string> = {}) {
+export async function startWorker({ DATABASE_URL = databaseUrl, ...variables }: Record<string, string> = {}) {
   const server = createTestHarness({
     workers: [
       {
         configPath: "./wrangler.jsonc",
-        secrets: { DATABASE_URL: databaseUrl, ...variables },
-        vars: { WEB_ORIGINS: `${WEB},http://127.0.0.1:4911`, PREPARED_STATEMENTS: "true" },
+        secrets: { DATABASE_URL },
+        vars: { WEB_ORIGINS: `${WEB},http://127.0.0.1:4911`, PREPARED_STATEMENTS: "true", ...variables },
       },
     ],
   });
@@ -39,6 +39,23 @@ export const query = async <Row extends object>(text: string): Promise<Row[]> =>
 const docker = (...args: string[]) => execFileSync("docker", args, { stdio: "pipe" });
 
 export const database = {
+  // Only the administrator of the container may change it, and `postgres` is not one.
+  logStatements(on: boolean) {
+    const admin = ["exec", container, "psql", "-U", "supabase_admin", "-h", "/var/run/postgresql", "-d", "postgres"];
+    docker(
+      ...admin,
+      "-c",
+      `alter system set log_statement = '${on ? "all" : "none"}'`,
+      "-c",
+      "select pg_reload_conf()",
+    );
+  },
+  now: () =>
+    execFileSync("docker", ["exec", container, "date", "-u", "+%Y-%m-%dT%H:%M:%SZ"], { encoding: "utf8" }).trim(),
+  logsSince(moment: string) {
+    const { stdout, stderr } = spawnSync("docker", ["logs", "--since", moment, container], { encoding: "utf8" });
+    return `${stdout}\n${stderr}`;
+  },
   stop: () => docker("stop", "-t", "2", container),
   freeze: () => docker("pause", container),
   unfreeze: () => docker("unpause", container),

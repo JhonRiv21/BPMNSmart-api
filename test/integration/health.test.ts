@@ -19,6 +19,7 @@ describe("GET /health with the database on", () => {
     expect(status).toBe(200);
     expect(body).toBe('{"status":"ok"}');
     expect(headers.get("access-control-allow-origin")).toBe(WEB);
+    expect(headers.get("cache-control")).toBe("no-store");
   });
 
   it("answers many requests at once", async () => {
@@ -26,11 +27,21 @@ describe("GET /health with the database on", () => {
     expect(answers.map((a) => a.status)).toEqual(Array.from({ length: 20 }, () => 200));
   });
 
-  it("works without prepared statements, as a pooler in transaction mode needs", async () => {
-    const other = await startWorker({ PREPARED_STATEMENTS: "false" });
+  // What Postgres says it received. Without a name is what a pooler in transaction mode needs.
+  it.each([
+    ["true", false],
+    ["false", true],
+  ])("with PREPARED_STATEMENTS=%s, the query reaches Postgres without a name: %s", async (value, unnamed) => {
+    const other = await startWorker({ PREPARED_STATEMENTS: value });
     try {
+      database.logStatements(true);
+      const since = database.now();
       expect((await health(other.url)).status).toBe(200);
+      const statement = () => /execute ([^:]+): select 1 as ping/.exec(database.logsSince(since))?.[1];
+      await expect.poll(statement).toBeDefined();
+      expect(statement() === "<unnamed>").toBe(unnamed);
     } finally {
+      database.logStatements(false);
       await other.server.close();
     }
   });
@@ -51,6 +62,7 @@ describe("GET /health with the database failing", () => {
     const { status, body, headers } = await health();
     expect(status).toBe(503);
     expect(body).toBe(UNAVAILABLE);
+    expect(headers.get("cache-control")).toBe("no-store");
     // The web has to be able to read this answer too.
     expect(headers.get("access-control-allow-origin")).toBe(WEB);
     expect(JSON.stringify([...headers])).not.toMatch(/postgres|493\d|ECONN|password/i);
