@@ -4,6 +4,8 @@ BPMNSmart is an open-source BPMN 2.0 editor for the browser where several people
 
 The repo is public. Everything in it is in English: code, comments, tests, docs and commit messages. The titles of the scenarios are in Spanish because the user stories are. API errors are codes, never text: the web turns them into words.
 
+**Before anything: Node 24.** Run `fnm use` or `nvm use` in this folder; they read `.node-version`. With an older one `npm ci` only warns, and every command stops and says so.
+
 ## What done means
 
 A block is done when `npm run gate` is green after the last change and `progress/worklog.md` says what was done. Approving scenarios is not the builder's job.
@@ -22,9 +24,10 @@ A block is done when `npm run gate` is green after the last change and `progress
 
 ## Commands
 
-Node 24 (`.node-version`) and Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables the git hooks, and `npm run hooks:install` does only that. The commands print little, keep the detail under `logs/`, write each error on a line that starts with `ERROR` and say how long they took.
+They need Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables the git hooks, and `npm run hooks:install` does only that. The commands print little, keep the detail under `logs/`, write each error on a line that starts with `ERROR` and say how long they took.
 
-- `npm run dev:up`: database with its migrations and the API on http://127.0.0.1:4920. `npm run dev:down` switches off only what is ours; with `-- --wipe` it also deletes the local data.
+- `npm run dev:up`: database with its migrations and the API on http://127.0.0.1:4920. `npm run dev:down` switches off only what is ours; with `-- --wipe` it also deletes the local data, if this copy of the repo created it.
+- A second copy of the repo on the same machine: `export BPMNSMART_STACK=bpmnsmart-api-<name>` before `npm run dev:up` and `npm run dev:down`, or it works on the data of the first.
 - `npm run gate:quick`: all that needs no container. Under 2 minutes.
 - `npm run gate`: everything. Under 10 minutes.
 - `npm run openapi:generate`: after changing a route. `npm run openapi:check` compares.

@@ -1,5 +1,6 @@
 // Runs commands for an agent: short output, details under logs/, every error on one line starting with ERROR, and
 // the duration at the end. Used by dev:up, test:integration and the gate.
+import "./node-version.mjs";
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";

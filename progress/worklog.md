@@ -15,3 +15,8 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - Fixed: tests that guarded nothing (prepared statements, what counts as unavailable), guard against shortened options and against touching the hooks, wrong configuration, Supabase keys in the search for secrets, limits of the room, 405, boundaries, free ports for the tests.
 - Could not: an incomplete handshake answered in JSON, and the `Upgrade` header of the 426. Both belong to the runtime (`docs/problems.md`).
 - Next: B01.
+
+## B00 · Leftovers of the final verification (2026-12-31)
+
+- Each copy of the repo can have its own local stack, and `--wipe` only deletes what the copy created. The 405 is tested on the real API; 405, 500 and the close 1009 are in the contract.
+- Next: B01, once B00 is on `main`.
