@@ -2,7 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BPMNSmart API",
-    "version": "0.1.0"
+    "version": "0.1.0",
+    "description": "Every error is `{ \"error\": \"<code>\" }`. A path that is not listed here answers 404 `not_found`."
   },
   "components": {
     "schemas": {
@@ -18,6 +19,25 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "internal_error",
+              "invalid_request",
+              "method_not_allowed",
+              "not_found",
+              "origin_not_allowed",
+              "upgrade_required"
+            ]
+          }
+        },
+        "required": [
+          "error"
         ]
       },
       "HealthUnavailable": {
@@ -40,25 +60,6 @@
           "status",
           "component"
         ]
-      },
-      "Error": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string",
-            "enum": [
-              "internal_error",
-              "invalid_request",
-              "method_not_allowed",
-              "not_found",
-              "origin_not_allowed",
-              "upgrade_required"
-            ]
-          }
-        },
-        "required": [
-          "error"
-        ]
       }
     },
     "parameters": {}
@@ -74,6 +75,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthOk"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists and does not take that method; `Allow` lists the ones it takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed inside. The detail stays in the log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -94,7 +115,7 @@
     "/rooms/{diagramId}": {
       "get": {
         "summary": "Real-time room of a diagram (WebSocket, binary messages only)",
-        "description": "Each binary message reaches the other connections of the room. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 1048576 bytes at once\n- 4002 `room_full`: the room already has 50 connections",
+        "description": "Each binary message reaches the other connections of the room. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 1048576 bytes at once\n- 4002 `room_full`: the room already has 50 connections\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
         "parameters": [
           {
             "schema": {
@@ -130,8 +151,28 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists and does not take that method; `Allow` lists the ones it takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "426": {
             "description": "The request does not ask for a WebSocket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed inside. The detail stays in the log",
             "content": {
               "application/json": {
                 "schema": {

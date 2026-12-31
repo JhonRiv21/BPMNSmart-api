@@ -20,3 +20,9 @@ export const errorResponse = (description: string) => ({
   description,
   content: { "application/json": { schema: ErrorBody } },
 });
+
+// What any route may answer besides its own.
+export const commonResponses = () => ({
+  405: errorResponse("The path exists and does not take that method; `Allow` lists the ones it takes"),
+  500: errorResponse("Something failed inside. The detail stays in the log"),
+});

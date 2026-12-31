@@ -65,7 +65,8 @@ describe("GET /health with the database failing", () => {
     expect(headers.get("cache-control")).toBe("no-store");
     // The web has to be able to read this answer too.
     expect(headers.get("access-control-allow-origin")).toBe(WEB);
-    expect(JSON.stringify([...headers])).not.toMatch(/postgres|493\d|ECONN|password/i);
+    expect(JSON.stringify([...headers])).not.toMatch(/postgres|ECONN|password/i);
+    expect(JSON.stringify([...headers])).not.toContain(new URL(databaseUrl).port);
 
     await database.start();
     expect((await health()).status).toBe(200);
@@ -89,7 +90,9 @@ describe("GET /health with the database failing", () => {
       expect(await health(other.url)).toMatchObject({ status: 503, body: UNAVAILABLE });
       const logs = JSON.stringify(other.server.getLogs());
       expect(logs).toContain("database_unavailable");
-      expect(logs).not.toMatch(/hunter2|127\.0\.0\.1:4935/);
+      expect(logs).not.toContain("hunter2");
+      expect(logs).not.toContain(url.host);
+      expect(logs).not.toContain(url.port);
     } finally {
       await other.server.close();
     }

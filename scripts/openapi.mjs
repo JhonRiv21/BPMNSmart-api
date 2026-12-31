@@ -16,7 +16,14 @@ const { app } = createApi({
   logger: { info: () => undefined, error: () => undefined },
   webOrigins: [],
 });
-const contract = app.getOpenAPI31Document({ openapi: "3.1.0", info: { title: "BPMNSmart API", version } });
+const contract = app.getOpenAPI31Document({
+  openapi: "3.1.0",
+  info: {
+    title: "BPMNSmart API",
+    version,
+    description: 'Every error is `{ "error": "<code>" }`. A path that is not listed here answers 404 `not_found`.',
+  },
+});
 const text = `${JSON.stringify(contract, null, 2)}\n`;
 const took = () => `(${((Date.now() - started) / 1000).toFixed(1)}s)`;
 
