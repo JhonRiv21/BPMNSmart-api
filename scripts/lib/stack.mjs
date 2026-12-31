@@ -8,7 +8,14 @@ import path from "node:path";
 import { run } from "./steps.mjs";
 
 export const API_PORT = 4920;
-export const DEV = { project: "bpmnsmart-api", workdir: "." };
+// The name of the containers, the network and the volume of `dev:up`. A second copy of the repo gives another one in
+// BPMNSMART_STACK, or it would work on the data of the first. The prefix is what the guard of the shell knows as ours.
+const devProject = process.env.BPMNSMART_STACK ?? "bpmnsmart-api";
+if (!/^bpmnsmart-api(?:-[a-z0-9]+)*$/.test(devProject) || devProject.length > 40) {
+  console.log("ERROR BPMNSMART_STACK must look like bpmnsmart-api-<name>: lower case, digits and hyphens, 40 at most");
+  process.exit(1);
+}
+export const DEV = { project: devProject, workdir: "logs/dev/stack" };
 // Named after the folder, and on ports that are free at that moment: two copies of the repo can run their tests at once.
 const folderId = createHash("sha256").update(process.cwd()).digest("hex").slice(0, 8);
 export const TEST = { project: `bpmnsmart-api-test-${folderId}`, workdir: "logs/integration/stack" };
@@ -64,15 +71,17 @@ export function databaseUrl(stack) {
   return url;
 }
 
-// The test stack is the development one with another name and other ports, and the same migrations.
-export async function writeTestStack() {
-  const target = path.join(TEST.workdir, "supabase");
+// What the CLI reads: supabase/ of this repo, under the name of the stack and, if they are given, on other ports.
+export function writeStack(stack, ports = {}) {
+  const target = path.join(stack.workdir, "supabase");
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
   cpSync("supabase/migrations", path.join(target, "migrations"), { recursive: true });
-  const config = readFileSync("supabase/config.toml", "utf8")
-    .replace(/^project_id = .*$/m, `project_id = "${TEST.project}"`)
-    .replace(/^port = .*$/m, `port = ${await freePort()}`)
-    .replace(/^shadow_port = .*$/m, `shadow_port = ${await freePort()}`);
+  let config = readFileSync("supabase/config.toml", "utf8").replace(
+    /^project_id = .*$/m,
+    `project_id = "${stack.project}"`,
+  );
+  for (const [name, port] of Object.entries(ports))
+    config = config.replace(new RegExp(`^${name} = .*$`, "m"), `${name} = ${port}`);
   writeFileSync(path.join(target, "config.toml"), config);
 }

@@ -5,8 +5,18 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { completeDevVars } from "./lib/dev-vars.mjs";
 import { stopApi, PID } from "./lib/dev-process.mjs";
-import { API_PORT, databaseUrl, DEV, ensureNetwork, freePort, migrate, startDatabase } from "./lib/stack.mjs";
+import {
+  API_PORT,
+  databaseUrl,
+  DEV,
+  ensureNetwork,
+  freePort,
+  migrate,
+  startDatabase,
+  writeStack,
+} from "./lib/stack.mjs";
 import { report, run, seconds } from "./lib/steps.mjs";
+import { foreignVolumes, noteNewVolumes, volumesOf } from "./lib/volumes.mjs";
 
 const started = Date.now();
 const URL_API = `http://127.0.0.1:${API_PORT}`;
@@ -22,8 +32,11 @@ const must = async (step) => {
 mkdirSync("logs/dev", { recursive: true });
 if (!existsSync("node_modules")) await must(run("dev", "dependencies", "npm", ["ci"]));
 await must(run("dev", "hooks", "npm", ["run", "-s", "hooks:install"]));
+let volumes;
 try {
+  writeStack(DEV);
   ensureNetwork(DEV);
+  volumes = volumesOf(DEV);
 } catch (error) {
   finish(
     `ERROR dev:up: Docker does not answer: ${
@@ -33,7 +46,13 @@ try {
     }`,
   );
 }
-await must(startDatabase("dev", DEV));
+const database = await startDatabase("dev", DEV);
+noteNewVolumes(DEV, volumes);
+await must(database);
+if (foreignVolumes(DEV).length > 0)
+  console.log(
+    `note  the data of ${DEV.project} was created by another copy of the repo; BPMNSMART_STACK gives this one its own`,
+  );
 await must(migrate("dev", DEV));
 const added = completeDevVars(".dev.vars", databaseUrl(DEV));
 console.log(`ok    .dev.vars: ${added.length > 0 ? `added ${added.join(", ")}` : "complete"}`);

@@ -2,7 +2,7 @@
 // The compiled Worker, inside workerd, against a real Postgres that is born for this run and removed at the end.
 // Extra arguments go to Vitest.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { databaseUrl, ensureNetwork, startDatabase, stopDatabase, TEST, writeTestStack } from "./lib/stack.mjs";
+import { databaseUrl, ensureNetwork, freePort, startDatabase, stopDatabase, TEST, writeStack } from "./lib/stack.mjs";
 import { report, run, seconds } from "./lib/steps.mjs";
 
 const started = Date.now();
@@ -29,7 +29,7 @@ process.on("exit", () => rmSync(LOCK, { force: true }));
 
 let ok = false;
 try {
-  await writeTestStack();
+  writeStack(TEST, { port: await freePort(), shadow_port: await freePort() });
   // What an interrupted run may have left.
   await stopDatabase("integration", TEST, { wipe: true });
   ensureNetwork(TEST);
