@@ -4,6 +4,7 @@ import { z } from "@hono/zod-openapi";
 export const ERROR_CODES = [
   "internal_error",
   "invalid_request",
+  "method_not_allowed",
   "not_found",
   "origin_not_allowed",
   "upgrade_required",
@@ -11,6 +12,9 @@ export const ERROR_CODES = [
 
 export const ErrorBody = z.object({ error: z.enum(ERROR_CODES) }).openapi("Error");
 export type ErrorBody = z.infer<typeof ErrorBody>;
+
+// For a failure from before there is an app to handle it.
+export const internalError = () => Response.json({ error: "internal_error" } satisfies ErrorBody, { status: 500 });
 
 export const errorResponse = (description: string) => ({
   description,

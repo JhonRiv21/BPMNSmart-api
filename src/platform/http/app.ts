@@ -30,3 +30,19 @@ export function createApp({ webOrigins, logger }: AppOptions) {
   });
   return app;
 }
+
+// To be called once every route is in place: a path that exists, asked with another method, says so instead of 404.
+export function refuseOtherMethods(app: ReturnType<typeof createApp>): void {
+  const methods = new Map<string, Set<string>>();
+  for (const { path, method } of app.routes) {
+    if (method === "ALL") continue;
+    const known = methods.get(path) ?? new Set(["OPTIONS"]);
+    known.add(method);
+    if (method === "GET") known.add("HEAD");
+    methods.set(path, known);
+  }
+  for (const [path, known] of methods)
+    app.all(path, (c) =>
+      c.json({ error: "method_not_allowed" } satisfies ErrorBody, 405, { Allow: [...known].sort().join(", ") }),
+    );
+}

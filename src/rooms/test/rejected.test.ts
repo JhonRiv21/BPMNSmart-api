@@ -20,8 +20,8 @@ describe("what does not get into a room", () => {
     expect(await listDurableObjectIds(rooms)).toEqual([]);
   });
 
-  it("a page of an origin that is not allowed", async () => {
-    const response = await ask(ONE, { ...upgrade, origin: "https://evil.example" });
+  it.each(["https://evil.example", "null"])("a page of the origin %s", async (origin) => {
+    const response = await ask(ONE, { ...upgrade, origin });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "origin_not_allowed" });
     expect(await listDurableObjectIds(rooms)).toEqual([]);

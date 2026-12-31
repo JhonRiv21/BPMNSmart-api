@@ -1,6 +1,6 @@
 import { createHealthModule } from "./modules/health/health.module.ts";
 import type { Database } from "./platform/db/database.ts";
-import { createApp } from "./platform/http/app.ts";
+import { createApp, refuseOtherMethods } from "./platform/http/app.ts";
 import type { Logger } from "./platform/logger/logger.ts";
 import { roomRoutes, type EnterRoom } from "./rooms/room-routes.ts";
 
@@ -18,5 +18,6 @@ export function createApi({ database, enterRoom, logger, webOrigins }: ApiDepend
   const app = createApp({ webOrigins, logger });
   app.route("/", health.routes);
   app.route("/", roomRoutes({ webOrigins, enter: enterRoom }));
+  refuseOtherMethods(app);
   return { app, keepDatabaseActive: health.keepDatabaseActive };
 }

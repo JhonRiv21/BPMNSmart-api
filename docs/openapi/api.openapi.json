@@ -49,6 +49,7 @@
             "enum": [
               "internal_error",
               "invalid_request",
+              "method_not_allowed",
               "not_found",
               "origin_not_allowed",
               "upgrade_required"
@@ -93,6 +94,7 @@
     "/rooms/{diagramId}": {
       "get": {
         "summary": "Real-time room of a diagram (WebSocket, binary messages only)",
+        "description": "Each binary message reaches the other connections of the room. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 1048576 bytes at once\n- 4002 `room_full`: the room already has 50 connections",
         "parameters": [
           {
             "schema": {

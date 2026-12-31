@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApp } from "../app.ts";
+import { createApp, refuseOtherMethods } from "../app.ts";
 
 const WEB = "http://127.0.0.1:4910";
 const setup = () => {
@@ -24,6 +24,22 @@ describe("errors of the API", () => {
     const response = await setup().app.request("/nowhere");
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "not_found" });
+  });
+});
+
+describe("a method a path does not have", () => {
+  it("answers 405 and the ones it has; an unknown path is still a 404", async () => {
+    const { app } = setup();
+    app.get("/things/:id", (c) => c.text("one"));
+    app.delete("/things/:id", (c) => c.text("gone"));
+    refuseOtherMethods(app);
+    const response = await app.request("/things/42", { method: "POST" });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("DELETE, GET, HEAD, OPTIONS");
+    expect(await response.json()).toEqual({ error: "method_not_allowed" });
+    expect((await app.request("/things/42")).status).toBe(200);
+    expect((await app.request("/things/42", { method: "DELETE" })).status).toBe(200);
+    expect((await app.request("/nowhere", { method: "POST" })).status).toBe(404);
   });
 });
 
