@@ -4,25 +4,25 @@
 // with the file tools, not through the shell.
 import { input } from "./session.mjs";
 
-const git = (rest) => String.raw`\bgit\b[^|;&\n]*` + rest;
+const git = (rest) => String.raw`\b[gG][iI][tT]\b[^|;&\n]*` + rest;
 const READER = String.raw`\b(?:cat|less|more|head|tail|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|nl|tac|open|code|vim?|nano|cp|mv|scp|base64|source|tee|diff|wc)\b`;
 
 const RULES = [
   [
-    git(String.raw`\bpush\b[^|;&\n]*(?:\s--force\b|\s--force-with-lease\b|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+[\w/.-]+)`),
+    git(String.raw`\bpush\b[^|;&\n]*(?:\s--for[\w-]*|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+\S)`),
     "Forced push: it overwrites what the remote already has.",
     "Push normally; if it is rejected, bring the remote changes in and resolve them.",
   ],
   [
-    git(String.raw`\bpush\b[^|;&\n]*(?:\s--delete\b|\s-d\b|\s--mirror\b|\s--prune\b|\s:[\w/.-]+)`),
+    git(String.raw`\bpush\b[^|;&\n]*(?:\s--de?l?e?t?e?(?=\s|$)|\s-[a-zA-Z]*d[a-zA-Z]*\b|\s--m\w*|\s--pru\w*|\s:\S)`),
     "Deleting a branch on the remote.",
     "That is the owner's call.",
   ],
   [
     [
       git(String.raw`\b(?:rebase|filter-branch|filter-repo)\b`),
-      git(String.raw`\bcommit\b[^|;&\n]*--amend\b`),
-      git(String.raw`\breset\b[^|;&\n]*--hard\b`),
+      git(String.raw`\bcommit\b[^|;&\n]*\s--am\w*`),
+      git(String.raw`\breset\b[^|;&\n]*\s--ha?r?d?(?=\s|$)`),
       git(String.raw`\b(?:update-ref\s+-d|reflog\s+(?:expire|delete)|branch\s+-D|gc\b[^|;&\n]*--prune)`),
     ].join("|"),
     "Rewriting or deleting history.",
@@ -36,9 +36,20 @@ const RULES = [
     "Commit what is worth keeping and revert the rest file by file.",
   ],
   [
-    String.raw`--no-verify\b|core\.hooksPath|` + git(String.raw`\bcommit\b[^|;&\n]*\s-[a-zA-Z]*n[a-zA-Z]*\b`),
+    String.raw`--no-v\w*|[cC][oO][rR][eE]\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]|` +
+      git(String.raw`\bcommit\b[^|;&\n]*\s-[a-zA-Z]*n[a-zA-Z]*\b`),
     "Skipping or changing the git hooks.",
     "Fix what the hook rejects. `npm run hooks:install` is the only way to enable them.",
+  ],
+  [
+    [
+      String.raw`\b(?:chmod|chflags|rm|rmdir|unlink|mv|cp|ln|tee|truncate|install|dd|touch|perl)\b[^|;&\n]*(?:\.githooks\b|\.git/config\b)`,
+      String.raw`\bsed\b[^|;&\n]*\s-[a-zA-Z]*i[^|;&\n]*(?:\.githooks\b|\.git/config\b)`,
+      String.raw`\bfind\b[^|;&\n]*\.githooks\b[^|;&\n]*\s-(?:delete|exec)`,
+      String.raw`>\s*\S*(?:\.githooks\b|\.git/config\b)|\bcd\s+\S*\.githooks\b`,
+    ].join("|"),
+    "Switching off, deleting or rewriting the git hooks from the shell.",
+    "Change a hook with the file tools, together with its test.",
   ],
   [
     "claude-sessions",
@@ -78,9 +89,16 @@ const RULES = [
   [String.raw`\bgh\s+pr\s+(?:merge|review)\b`, "Approving or merging a pull request.", "A person does that."],
 ].map(([pattern, what, instead]) => [new RegExp(pattern), what, instead]);
 
+// What the shell will see: lines joined, quotes gone, and what they held kept from looking like the end of a command.
+const asRead = (text) =>
+  text
+    .replace(/\\\n/g, " ")
+    .replace(/"[^"]*"|'[^']*'/g, (quoted) => quoted.slice(1, -1).replace(/[|;&\n]/g, " "))
+    .replace(/\\/g, "");
+
 const command = String((await input()).tool_input?.command ?? "");
 for (const [pattern, what, instead] of RULES)
-  if (pattern.test(command)) {
+  if (pattern.test(command) || pattern.test(asRead(command))) {
     console.error(`BLOCKED. ${what} ${instead}`);
     process.exit(2);
   }

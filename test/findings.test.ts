@@ -50,6 +50,12 @@ describe("rules of scripts/lint-findings.mjs", () => {
     expect(out.trim().split("\n")).toEqual([expect.stringMatching(new RegExp(`^ERROR ${file}:1 ${id} `))]);
   });
 
+  it("F-006 sees a test skipped with brackets", () => {
+    git(repo.dir, "clean", "-fdq", "src");
+    repo.write("src/rooms/test/room.test.ts", `it["${"skip"}"]("relays", () => {});\n`);
+    expect(lint().out).toMatch(/^ERROR src\/rooms\/test\/room\.test\.ts:1 F-006 /);
+  });
+
   it("a new table without an owner is stopped", () => {
     git(repo.dir, "clean", "-fdq", "src");
     repo.write("supabase/migrations/1_x.sql", "create table public.share_links (id uuid);\n");

@@ -19,6 +19,34 @@ describe("guard of shell commands", () => {
     "git push origin +b01/x",
     "cd repo && git push origin --delete b01/x",
     "git push origin :b01/x",
+    "git push --forc",
+    'git push origin "+work"',
+    "git push origin --delet b01/x",
+    "git push -fd origin b01/x",
+    'git push origin ":b01/x"',
+    "git push --mirror",
+    "GIT push --force",
+    "git push \\\n  --force",
+    "git commit --no-verif -m x",
+    "git commit --no-veri -m x",
+    "git push --no-verif origin b01/x",
+    'git commit -m "a; b" "--no-verify"',
+    'git commit -m "a; b" --amen',
+    "git reset --har HEAD~1",
+    "git -c core.hookspath=/dev/null commit -m x",
+    "git -c CORE.HOOKSPATH=/dev/null commit -m x",
+    "git config --local Core.HooksPath x",
+    "chmod -x .githooks/pre-commit",
+    "chmod 644 ./.githooks/*",
+    "git update-index --chmod=-x .githooks/pre-push",
+    "rm -rf .githooks",
+    "git rm .githooks/pre-commit",
+    "mv .githooks /tmp/x",
+    "echo 'exit 0' > .githooks/pre-commit",
+    "sed -i '' 's/1/0/' .githooks/pre-commit",
+    "find .githooks -type f -delete",
+    "cd .githooks && rm pre-commit",
+    "sed -i '' /hooks/d .git/config",
     "git rebase -i HEAD~3",
     "git commit --amend -m x",
     "git reset --hard HEAD~1",
@@ -60,6 +88,12 @@ describe("guard of shell commands", () => {
     "git log --oneline -n 5",
     "git stash",
     "cat .dev.vars.example",
+    "cat .githooks/pre-commit",
+    "git add .githooks/pre-commit",
+    "git push --follow-tags origin b01/x",
+    "git push --dry-run origin b01/x",
+    "git commit --message 'verify the force of a delete'",
+    "git reset --soft HEAD~1",
     "npm run gate",
     "npx wrangler deploy --dry-run",
     "npx supabase db start",
@@ -187,8 +221,10 @@ describe("stop hook", () => {
 
   it("lets it stop with a PAUSA: line that gives a reason, once per state of the tree", () => {
     edit("src/a.ts", "2");
-    log("PAUSA: later");
-    expect(stop()).toBe(2);
+    for (const reason of ["later", "....................", "aaaa aaaa aaaa aaaa aaaa", "1234 5678 9012 3456 7890"]) {
+      log(`PAUSA: ${reason}`);
+      expect(stop(), reason).toBe(2);
+    }
     log("PAUSA: the shape of the invitation is not decided");
     expect(stop()).toBe(0);
     expect(hook(repo.dir, "session-start.mjs", session).out).toContain("the shape of the invitation");

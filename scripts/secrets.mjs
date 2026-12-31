@@ -7,7 +7,7 @@
 // commits comes out clean. The report (logs/reports/trufflehog.json) never holds the value of a key.
 // A key that was found is rotated, always; deleting it from the code is not enough.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const IMAGE =
@@ -16,9 +16,42 @@ const FLAGS = ["--no-verification", "--no-update", "--fail", "--fail-on-scan-err
 const ENV_FILE = /(^|\/)\.(?:env|dev\.vars)(?!\.example$)(\.|$)/;
 const WITH_VALUE = ["Raw", "RawV2", "SecretParts", "StructuredData", "ExtraData", "Redacted"];
 
+// Keys of Supabase, which TruffleHog does not know: the secret one, and the old one, a JWT for the role that skips row
+// security. Both open the whole database.
+const SECRET_KEY = /\bsb_secret_[A-Za-z0-9_-]{16,}/;
+const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.(eyJ[A-Za-z0-9_-]{8,})\.[A-Za-z0-9_-]{8,}/g;
+const isServiceRole = (payload) => {
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).role === "service_role";
+  } catch {
+    return false;
+  }
+};
+const holdsSupabaseKey = (line) =>
+  SECRET_KEY.test(line) || [...line.matchAll(JWT)].some(([, payload]) => isServiceRole(payload));
+
+const inFile = (name, text) =>
+  text
+    .split("\n")
+    .flatMap((line, i) => (holdsSupabaseKey(line) ? [`${name}:${i + 1} looks like a secret (Supabase)`] : []));
+
+// Every line any commit added, whether or not it is still there.
+function inHistory() {
+  let place = "";
+  const found = [];
+  for (const line of git(["log", "--all", "-p", "-U0", "--no-color", "--no-ext-diff", "--format=commit %h"]).split(
+    "\n",
+  )) {
+    if (line.startsWith("commit ")) place = line;
+    else if (line.startsWith("+++ ")) place = `${place.split(" in ")[0]} in ${line.slice(6)}`;
+    else if (line.startsWith("+") && holdsSupabaseKey(line)) found.push(`${place} looks like a secret (Supabase)`);
+  }
+  return found;
+}
+
 const mode = process.argv[2];
 const root = process.cwd();
-const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
 const lines = (text) => text.split("\n").filter(Boolean);
 
 // One TruffleHog run. Returns its findings and whether the scan itself worked.
@@ -93,10 +126,15 @@ if (files.length > 0) {
           writeFileSync(target, execFileSync("git", ["show", `:${file}`], { maxBuffer: 64 * 1024 * 1024 }))
       : (file, target) => cpSync(path.join(root, file), target),
   );
+  for (const file of files.filter((f) => !ENV_FILE.test(f) && existsSync(path.join(dir, f))))
+    errors.push(...inFile(file, readFileSync(path.join(dir, file), "utf8")));
   scans.push(scan(["filesystem", "/scan"], `${dir}:/scan`));
   rmSync(dir, { recursive: true, force: true });
 }
-if (mode === "repo") scans.push(scan(["git", "file:///repo"], `${root}:/repo`));
+if (mode === "repo") {
+  scans.push(scan(["git", "file:///repo"], `${root}:/repo`));
+  errors.push(...inHistory());
+}
 
 for (const s of scans) {
   if (s.reason) errors.push(`the scan did not run, so nothing is known to be clean: ${s.reason}`);

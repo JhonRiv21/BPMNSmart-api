@@ -58,6 +58,19 @@ module.exports = {
       to: { path: "node_modules/(postgres|pg)/" },
     },
     {
+      name: "database-opened-only-by-index",
+      comment: "Whoever needs the database is given it: opening another connection would skip the configuration.",
+      severity: "error",
+      from: { path: "^src/", pathNot: ["^src/index\\.ts$", notTests] },
+      to: { path: "^src/platform/db/postgres-database\\.ts$" },
+    },
+    {
+      name: "sockets-only-in-platform-db",
+      severity: "error",
+      from: { path: "^src/", pathNot: "^src/platform/db/" },
+      to: { path: "^cloudflare:sockets$" },
+    },
+    {
       name: "no-code-imports-tests",
       severity: "error",
       from: { path: "^src/", pathNot: notTests },

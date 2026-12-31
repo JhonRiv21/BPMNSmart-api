@@ -7,6 +7,8 @@ const vitest = (...args) => ({ command: `${BIN}/vitest`, args: ["run", ...args] 
 
 export const CHECKS = {
   format: { command: `${BIN}/prettier`, args: ["--check", "."] },
+  "format-write": { command: `${BIN}/prettier`, args: ["--write", "--log-level", "warn", "."] },
+  hooks: { command: "git", args: ["config", "core.hooksPath", ".githooks"] },
   eslint: { command: `${BIN}/eslint`, args: ["."] },
   boundaries: { command: `${BIN}/depcruise`, args: ["src"] },
   findings: node("scripts/lint-findings.mjs"),

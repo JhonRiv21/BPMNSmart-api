@@ -72,6 +72,10 @@ const isRawError = (n) =>
   !ts.isPropertyAccessExpression(n.parent) &&
   !(ts.isCallExpression(n.parent) && n.parent.expression.getText() === "describeError");
 
+// { ...diagram } logs whatever the object holds, now or later. What a function gives back was chosen for the log.
+const isWholeObject = (n) => ts.isSpreadAssignment(n) && !ts.isCallExpression(n.expression);
+
+const SKIPS = /^(?:only|skip|todo|fails|skipIf|runIf)$/;
 const ANSWERS = new Set(["json", "text", "html", "body", "newResponse", "Response", "HTTPException", "close"]);
 const INTERNAL = /^(?:message|stack|cause|detail|hint|query|parameters|connectionString|databaseUrl|DATABASE_URL)$/;
 const PRIVATE =
@@ -132,8 +136,16 @@ const RULES = [
     why: "Logs are read and kept outside the product, and nobody's work or identity belongs there.",
     appliesTo: isProduct,
     check: (tree) =>
-      find(tree, isLoggerCall).flatMap((call) => namesIn(call).filter((n) => isRawError(n) || PRIVATE.test(n.text))),
+      find(tree, isLoggerCall).flatMap((call) => [
+        ...namesIn(call).filter((n) => isRawError(n) || PRIVATE.test(n.text)),
+        ...(call.arguments ?? []).flatMap((argument) => find(argument, isWholeObject)),
+      ]),
     bad: [
+      'logger.info("diagram_saved", { ...diagram });',
+      'logger.info("diagram_saved", { id, ...request.person });',
+      'logger.info("signed_in", { name });',
+      'logger.info("signed_in", { email });',
+      'logger.info("share_opened", { token });',
       'logger.info("signed_in", { email: person.email });',
       'logger.info("diagram_saved", { id, what: diagram.xml });',
       'logger.info("diagram_saved", { title });',
@@ -204,9 +216,9 @@ const RULES = [
     check: (tree) =>
       find(tree, (n) => {
         if (ts.isPropertyAccessExpression(n))
-          return (
-            /^(?:only|skip|todo|fails|skipIf|runIf)$/.test(n.name.text) && /^(?:it|test|describe)\b/.test(n.getText())
-          );
+          return SKIPS.test(n.name.text) && /^(?:it|test|describe)\b/.test(n.getText());
+        if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression))
+          return SKIPS.test(n.argumentExpression.text) && /^(?:it|test|describe)\b/.test(n.getText());
         return (
           ts.isPropertyAssignment(n) &&
           /^(?:only|skip|todo|fails)$/.test(n.name.getText()) &&
@@ -217,11 +229,14 @@ const RULES = [
     bad: [
       'it.skip("saves", () => {});',
       'describe.only("rooms", () => {});',
+      'it["skip"]("saves", () => {});',
+      'describe[`only`]("rooms", () => {});',
+      'it.each([1])["skip"]("saves %s", () => {});',
       'it.skipIf(!ready)("saves", () => {});',
       'it("saves", { fails: true }, () => {});',
       'test.each([1]).skip("saves %s", () => {});',
     ],
-    good: ['it("saves", { timeout: 9 }, () => {});', 'it.each([1])("saves %s", () => {});'],
+    good: ['const x = list["skip"]; it("saves", { timeout: 9 }, () => {});', 'it.each([1])("saves %s", () => {});'],
   },
 ];
 

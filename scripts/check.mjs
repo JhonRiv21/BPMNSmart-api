@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs one group of checks on its own: check.mjs lint | typecheck | test | build
+// Runs one group of checks on its own: check.mjs lint | typecheck | test | build | format | hooks
 import { CHECKS } from "./lib/checks.mjs";
 import { report, run, seconds } from "./lib/steps.mjs";
 
@@ -8,6 +8,8 @@ const GROUPS = {
   typecheck: ["types-worker", "types-node"],
   test: ["unit"],
   build: ["build"],
+  format: ["format-write"],
+  hooks: ["hooks"],
 };
 const group = process.argv[2];
 if (!GROUPS[group]) {

@@ -18,7 +18,9 @@ const gate = readJson(path.join(project, "logs/gate-last.json"));
 if (gate?.green === true && gate.mode === "full" && gate.treeHash === tree) process.exit(0);
 
 const last = lastLogLine();
-if (last.startsWith("PAUSA:") && last.slice(6).trim().length >= 20) {
+const reason = last.startsWith("PAUSA:") ? last.slice(6).trim() : "";
+const words = new Set(reason.toLowerCase().match(/\p{L}{2,}/gu));
+if (reason.length >= 20 && words.size >= 4) {
   const file = path.join(project, "logs/pauses.json");
   const used = readJson(file) ?? {};
   if (used[last] === undefined || used[last] === tree) {
@@ -32,7 +34,7 @@ console.error(
   [
     "The work cannot be declared finished: the repo changed and has no full green gate after the last change.",
     "If you are done: run `npm run gate` and fix what fails.",
-    "If you stop over a doubt or a blocker: write the reason in progress/worklog.md, on a new last line starting with «PAUSA:» (at least 20 characters of reason).",
+    "If you stop over a doubt or a blocker: write the reason in progress/worklog.md, on a new last line starting with «PAUSA:» (at least four different words).",
   ].join("\n"),
 );
 process.exit(2);

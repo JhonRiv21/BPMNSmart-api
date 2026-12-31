@@ -20,6 +20,8 @@ describe("boundaries between modules", () => {
       [
         "application-only-through-ports src/modules/a/application/leaky.ts",
         "database-client-in-one-adapter src/modules/a/infrastructure/own-client.ts",
+        "database-opened-only-by-index src/rooms/opens-database.ts",
+        "sockets-only-in-platform-db src/modules/a/infrastructure/own-socket.ts",
         "domain-pure src/modules/a/domain/impure.ts",
         "http-no-infrastructure src/modules/a/http/leaky.ts",
         "modules-only-from-api src/reaches-in.ts",

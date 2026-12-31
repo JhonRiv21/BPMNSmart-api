@@ -18,7 +18,7 @@
     "lint": "node scripts/check.mjs lint",
     "lint:findings": "node scripts/lint-findings.mjs",
     "lint:secrets": "node scripts/secrets.mjs repo",
-    "format": "prettier --write --log-level warn .",
+    "format": "node scripts/check.mjs format",
     "test": "node scripts/check.mjs test",
     "test:integration": "node scripts/test-integration.mjs",
     "build": "node scripts/check.mjs build",
@@ -26,7 +26,7 @@
     "openapi:check": "node scripts/openapi.mjs check",
     "scenarios:sync": "node scripts/scenarios.mjs sync",
     "scenarios:check": "node scripts/scenarios.mjs check",
-    "hooks:install": "git config core.hooksPath .githooks"
+    "hooks:install": "node scripts/check.mjs hooks"
   },
   "dependencies": {
     "@hono/zod-openapi": "1.8.0",

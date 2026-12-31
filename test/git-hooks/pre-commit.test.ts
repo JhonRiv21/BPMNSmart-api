@@ -49,6 +49,42 @@ describe("pre-commit", () => {
     expect(head()).toBe(before);
   });
 
+  // Invented, and put together here so that the repo never holds one whole.
+  const jwt = (role: string) =>
+    [
+      { alg: "HS256", typ: "JWT" },
+      { iss: "supabase", role },
+    ]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+      .concat("c2lnbmF0dXJlLWludmVudGVk")
+      .join(".");
+  const newKey = ["sb", "secret", "N7UND0UgjKTVK3Uodkm0Hg_xSvEMPvz"].join("_");
+
+  it.each([
+    ["the secret key", newKey],
+    ["the old key of the service role", jwt("service_role")],
+  ])("stops %s of Supabase, and the search of the gate finds it in the history", (_what, value) => {
+    const { status, all } = commit({ "notes.md": `one\nkey: ${value}\n` });
+    expect(status).not.toBe(0);
+    expect(all).toContain("ERROR secrets: notes.md:2 looks like a secret (Supabase)");
+    expect(all).not.toContain(value);
+
+    const base = head().trim();
+    git(repo.dir, "commit", "-q", "--no-verify", "-m", "leak");
+    git(repo.dir, "rm", "-q", "notes.md");
+    git(repo.dir, "commit", "-q", "--no-verify", "-m", "hide it");
+    const { out } = run(repo.dir, "node", ["scripts/secrets.mjs", "repo"]);
+    expect(out).toMatch(/ERROR secrets: commit \w+ in notes\.md looks like a secret \(Supabase\)/);
+    git(repo.dir, "reset", "-q", "--hard", base);
+  });
+
+  it("lets through the keys of Supabase that are public", () => {
+    const publishable = ["sb", "publishable", "N7UND0UgjKTVK3Uodkm0Hg_xSvEMPvz"].join("_");
+    const { status, all } = commit({ "public.md": `${publishable}\n${jwt("anon")}\n` });
+    expect(all).not.toContain("(Supabase)");
+    expect(status, all).toBe(0);
+  });
+
   it("the search of the gate finds one that is not committed yet", () => {
     repo.write("notes.txt", secret);
     const { status, out } = run(repo.dir, "node", ["scripts/secrets.mjs", "repo"]);
