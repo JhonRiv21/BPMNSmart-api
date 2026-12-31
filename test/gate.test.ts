@@ -12,7 +12,7 @@ interface LastGate {
 describe("the gate", () => {
   let repo: ReturnType<typeof tempRepo>;
   beforeAll(() => {
-    repo = tempRepo(["scripts/lib"]);
+    repo = tempRepo(["scripts/lib", "package.json"]);
   });
   afterAll(() => repo.remove());
 

@@ -75,6 +75,7 @@ const isRawError = (n) =>
 // { ...diagram } logs whatever the object holds, now or later. What a function gives back was chosen for the log.
 const isWholeObject = (n) => ts.isSpreadAssignment(n) && !ts.isCallExpression(n.expression);
 
+const FROM_TEST = /^[(\s]*(?:it|test|describe)\b/;
 const SKIPS = /^(?:only|skip|todo|fails|skipIf|runIf)$/;
 const ANSWERS = new Set(["json", "text", "html", "body", "newResponse", "Response", "HTTPException", "close"]);
 const INTERNAL = /^(?:message|stack|cause|detail|hint|query|parameters|connectionString|databaseUrl|DATABASE_URL)$/;
@@ -215,18 +216,29 @@ const RULES = [
     appliesTo: (path) => path.endsWith(".test.ts"),
     check: (tree) =>
       find(tree, (n) => {
-        if (ts.isPropertyAccessExpression(n))
-          return SKIPS.test(n.name.text) && /^(?:it|test|describe)\b/.test(n.getText());
-        if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression))
-          return SKIPS.test(n.argumentExpression.text) && /^(?:it|test|describe)\b/.test(n.getText());
+        const name = ts.isPropertyAccessExpression(n)
+          ? n.name.text
+          : ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression)
+            ? n.argumentExpression.text
+            : null;
+        const isCalled = (node) => ts.isCallExpression(node.parent) && node.parent.expression === node;
+        // it.skip, (it).skip, it["skip"]… and the skip() a test calls on its own context.
+        if (name !== null) return (SKIPS.test(name) && FROM_TEST.test(n.getText())) || (name === "skip" && isCalled(n));
+        if (ts.isIdentifier(n)) return n.text === "skip" && isCalled(n);
         return (
           ts.isPropertyAssignment(n) &&
-          /^(?:only|skip|todo|fails)$/.test(n.name.getText()) &&
+          (ts.isIdentifier(n.name) || ts.isStringLiteralLike(n.name)) &&
+          /^(?:only|skip|todo|fails)$/.test(n.name.text) &&
           ts.isCallExpression(n.parent.parent) &&
-          /^(?:it|test|describe)\b/.test(n.parent.parent.expression.getText())
+          FROM_TEST.test(n.parent.parent.expression.getText())
         );
       }),
     bad: [
+      '(it).skip("saves", () => {});',
+      '(describe)["only"]("rooms", () => {});',
+      'it("saves", { "skip": true }, () => {});',
+      'it("saves", (ctx) => { ctx.skip(); });',
+      'it("saves", ({ skip }) => { skip("later"); });',
       'it.skip("saves", () => {});',
       'describe.only("rooms", () => {});',
       'it["skip"]("saves", () => {});',

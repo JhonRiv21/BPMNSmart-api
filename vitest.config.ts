@@ -20,13 +20,19 @@ export default defineConfig({
             },
           }),
         ],
-        test: { name: "worker", include: ["src/**/test/*.test.ts"] },
+        // The first test of a file loads the whole Worker, which takes seconds on a busy machine.
+        test: { name: "worker", include: ["src/**/test/*.test.ts"], testTimeout: 30_000 },
       },
       {
         test: { name: "harness", include: ["test/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
       },
       {
-        test: { name: "git-hooks", include: ["test/git-hooks/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
+        test: {
+          name: "git-hooks", // Each search starts a container: with several gates at once on the machine it takes its time.
+          include: ["test/git-hooks/*.test.ts"],
+          testTimeout: 180_000,
+          hookTimeout: 180_000,
+        },
       },
     ],
   },

@@ -7,7 +7,15 @@ import { input } from "./session.mjs";
 const git = (rest) => String.raw`\b[gG][iI][tT]\b[^|;&\n]*` + rest;
 const READER = String.raw`\b(?:cat|less|more|head|tail|bat|grep|rg|awk|sed|cut|sort|strings|xxd|od|nl|tac|open|code|vim?|nano|cp|mv|scp|base64|source|tee|diff|wc)\b`;
 
+// The hooks and what enables them, also through a wildcard such as .git*/pre-commit.
+const HOOKS = String.raw`\.githooks\b|\.git/config\b|\.gith?\w*[*?[]`;
+
 const RULES = [
+  [
+    git(String.raw`\bsend-pack\b`),
+    "Pushing behind the back of the hooks: send-pack runs none of them.",
+    "Use git push.",
+  ],
   [
     git(String.raw`\bpush\b[^|;&\n]*(?:\s--for[\w-]*|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+\S)`),
     "Forced push: it overwrites what the remote already has.",
@@ -37,16 +45,20 @@ const RULES = [
   ],
   [
     String.raw`--no-v\w*|[cC][oO][rR][eE]\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]|` +
-      git(String.raw`\bcommit\b[^|;&\n]*\s-[a-zA-Z]*n[a-zA-Z]*\b`),
+      git(String.raw`\bcommit\b[^|;&\n]*\s-[a-zA-Z]*n[a-zA-Z]*\b`) +
+      // A whole section of the configuration, or another file of it, takes the hooks along.
+      "|" +
+      git(String.raw`\bconfig\b[^|;&\n]*\s(?:--remove-s\w*|--ren\w*|remove-section|rename-section)(?=\s|$)`) +
+      String.raw`|\b[iI][nN][cC][lL][uU][dD][eE](?:[iI][fF]\S*)?\.[pP][aA][tT][hH]\b`,
     "Skipping or changing the git hooks.",
     "Fix what the hook rejects. `npm run hooks:install` is the only way to enable them.",
   ],
   [
     [
-      String.raw`\b(?:chmod|chflags|rm|rmdir|unlink|mv|cp|ln|tee|truncate|install|dd|touch|perl)\b[^|;&\n]*(?:\.githooks\b|\.git/config\b)`,
-      String.raw`\bsed\b[^|;&\n]*\s-[a-zA-Z]*i[^|;&\n]*(?:\.githooks\b|\.git/config\b)`,
-      String.raw`\bfind\b[^|;&\n]*\.githooks\b[^|;&\n]*\s-(?:delete|exec)`,
-      String.raw`>\s*\S*(?:\.githooks\b|\.git/config\b)|\bcd\s+\S*\.githooks\b`,
+      String.raw`\b(?:chmod|chflags|rm|rmdir|unlink|mv|cp|ln|tee|truncate|install|dd|touch|perl)\b[^|;&\n]*(?:${HOOKS})`,
+      String.raw`\bsed\b[^|;&\n]*\s-[a-zA-Z]*i[^|;&\n]*(?:${HOOKS})`,
+      String.raw`\bfind\b[^|;&\n]*(?:${HOOKS})[^|;&\n]*\s-(?:delete|exec)`,
+      String.raw`>\|?\s*\S*(?:${HOOKS})|\bcd\s+\S*\.githooks\b`,
     ].join("|"),
     "Switching off, deleting or rewriting the git hooks from the shell.",
     "Change a hook with the file tools, together with its test.",
