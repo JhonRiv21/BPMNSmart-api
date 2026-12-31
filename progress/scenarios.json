@@ -1,6 +1,6 @@
 {
   "note": "Generated from the stories by the coordinator. Never edit by hand. Titles are in Spanish, as the stories are.",
-  "total": 5,
+  "total": 9,
   "scenarios": [
     {
       "id": "H00-01",
@@ -47,6 +47,42 @@
         "api"
       ],
       "fingerprint": "9b424691c3f80383"
+    },
+    {
+      "id": "H37-01",
+      "story": "H37",
+      "title": "El editor toma el idioma del navegador",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "7d83f765cb66c702"
+    },
+    {
+      "id": "H37-02",
+      "story": "H37",
+      "title": "El editor recuerda el idioma que elegí",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "0261e7d4f157a721"
+    },
+    {
+      "id": "H37-03",
+      "story": "H37",
+      "title": "Puedo cambiar el idioma desde la pantalla",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "9408bd491fed5d6a"
+    },
+    {
+      "id": "H37-04",
+      "story": "H37",
+      "title": "Ningún texto se queda sin traducir",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "f99eac3df32b6b6c"
     }
   ]
 }

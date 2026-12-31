@@ -9,3 +9,9 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - CPU of `/health`, measured as CPU time of the local workerd process over three rounds of 1,000 requests: 4.2 to 5.0 ms each, of which 2.1 to 2.9 are what an unknown route costs. It includes the instrumentation of `wrangler dev`, so it is an upper bound, and says nothing of a cold start. To be measured again on Cloudflare.
 - Did not work: `supabase start`, text-only differences in `pg_stat_statements` (see `docs/problems.md`).
 - Next: B01. Before it closes, try the real route from a Worker to Supabase (D3).
+
+## B00 · Round 2, after the audit (2026-12-31)
+
+- Fixed: tests that guarded nothing (prepared statements, what counts as unavailable), guard against shortened options and against touching the hooks, wrong configuration, Supabase keys in the search for secrets, limits of the room, 405, boundaries, free ports for the tests.
+- Could not: an incomplete handshake answered in JSON, and the `Upgrade` header of the 426. Both belong to the runtime (`docs/problems.md`).
+- Next: B01.

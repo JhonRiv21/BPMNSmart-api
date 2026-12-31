@@ -22,7 +22,7 @@ A block is done when `npm run gate` is green after the last change and `progress
 
 ## Commands
 
-Node 24 (`.node-version`) and Docker. They print little, keep the detail under `logs/`, write each error on a line that starts with `ERROR` and say how long they took.
+Node 24 (`.node-version`) and Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables the git hooks, and `npm run hooks:install` does only that. The commands print little, keep the detail under `logs/`, write each error on a line that starts with `ERROR` and say how long they took.
 
 - `npm run dev:up`: database with its migrations and the API on http://127.0.0.1:4920. `npm run dev:down` switches off only what is ours; with `-- --wipe` it also deletes the local data.
 - `npm run gate:quick`: all that needs no container. Under 2 minutes.
@@ -31,7 +31,7 @@ Node 24 (`.node-version`) and Docker. They print little, keep the detail under `
 - `npm run scenarios:sync`: after the stories change. `npm run scenarios:check` compares.
 - On their own: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`. `npm run format` fixes the format.
 
-Ports: API 4920 (inspector 4921), local Postgres 4930, Postgres of the tests 4935. The web uses 4910 and 4911.
+Ports: API 4920, local Postgres 4930. The tests take free ones on each run, so two copies of the repo can run the gate at once. The web uses 4910 and 4911.
 
 ## Structure
 
@@ -58,7 +58,7 @@ Tests of the code sit next to it, in `test/` folders, and run inside workerd wit
 7. **Every route is declared with its schema.** The contract comes from there and the web builds on it. Say so when it changes.
 8. **The room keeps nothing in memory**: it hibernates between messages. It never writes a row per change either; the free plan gives 100,000 a day.
 9. **10 ms of CPU per request** in the free plan. Mind what runs on every one.
-10. **The test comes from the scenario, before the code**, and then gets checked by breaking what it guards. When a scenario is built, add its key to `progress/built.json` and at the start of the test's name, like `[H00-04]`: the gate fails unless such a test ran and passed. No coverage target.
+10. **The test comes from the scenario, before the code**, and then gets checked by breaking what it guards. When a scenario is built, add its key to `progress/built.json` and at the start of the test's name, like `[H00-04]`: the gate fails unless such a test ran and passed. It cannot tell a good test from an empty one with the right name: the audit of each block does. No coverage target.
 11. **A mistake that slipped through leaves a rule** in `scripts/lint-findings.mjs`, with its bad and good example.
 12. **No secret enters the repo.** Local values go in `.dev.vars`, which `npm run dev:up` writes. A key that was found is rotated, always.
 13. `progress/scenarios.json` and the contract are generated, never edited by hand.
@@ -71,4 +71,4 @@ One branch per block, `bNN/<topic>`; local commits, one per story, **without a c
 
 ## If you must stop before finishing
 
-Write the reason in `progress/worklog.md`, on a new last line that starts with `PAUSA:`. Without it, the stop hook asks for a green gate.
+Write the reason in `progress/worklog.md`, on a new last line that starts with `PAUSA:`, in words. Without it, the stop hook asks for a green gate.

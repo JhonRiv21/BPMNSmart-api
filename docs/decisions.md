@@ -27,3 +27,9 @@ Numbered, never renumbered. One that changes gets a new entry that names the old
 **D12. TypeScript 6, not 7.** (2026-12-31) `typescript-eslint` 8 supports versions below 6.1.
 
 **D13. `ws` is pinned above what miniflare asks for.** (2026-12-31) The version it brings has three known denial-of-service flaws. It is a development tool only; drop the override when miniflare catches up.
+
+**D14. Limits of a room: 1 MiB per message and 50 connections.** (2026-12-31) A change of a diagram takes from bytes to a few kilobytes, and the first synchronization of a large one stays well under 1 MiB; each message is sent as many times as there are people, so the limit also bounds what one of them can make the room send. 50 is far above the people who draw together and leaves space for repeated tabs. They live in `src/rooms/limits.ts`. The rate of messages comes with block B04.
+
+**D15. A room closes with codes of its own: 4001 `message_too_big`, 4002 `room_full`.** (2026-12-31) The range 4000 to 4999 is for applications, and the web can tell them from the ones of the protocol. The full room accepts the connection and closes it at once, because a browser cannot read the answer of a refused upgrade. They are written in the contract, in the description of the route.
+
+**D16. A wrong configuration answers `internal_error` on every route.** (2026-12-31) The log names the variable and nothing else. The daily query fails too, so the platform records it.

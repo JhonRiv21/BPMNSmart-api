@@ -8,5 +8,18 @@ What got in the way, so nobody trips on it twice.
 - **`pg_stat_statements` groups queries by structure, not by text**: `select 1 as a` and `select 1 as b` are the same one, under the text of the first that ran.
 - **Durable Object ids outlive `reset()` within a test file.** A test that checks that no room was created goes in its own file.
 - **Hono's CORS middleware must not touch a 101 response**: rebuilding it drops the socket. `src/platform/http/app.ts` skips it for upgrades.
-- **Ports are fixed**, so two copies of the repo on one machine cannot run `dev:up`, or the integration tests, at the same time.
+- **The ports of `dev:up` are fixed**, so only one copy of the repo on a machine can have its environment up. The tests take free ports and a stack named after the folder, and do not have that limit.
 - **CI has never run**: `.github/workflows/ci.yml` is waiting for the remote.
+- **An incomplete WebSocket handshake cannot be told apart from inside the Worker.** Locally, the runtime puts a proxy in front that makes the handshake again, complete: the Worker sees a good one, enters the room, and the proxy then answers 400 or 426 in plain text to a client that sent `Upgrade: websocket` without a key or a version. The room is left without connections and stores nothing. To be looked at again on Cloudflare.
+- **The runtime removes the `Upgrade` header from an answer**, so our 426 cannot carry it.
+- **`CONNECT` gets a 500 in plain text from the runtime**, before the Worker. It carries no detail.
+- **`postgres` is not a superuser in the Supabase image.** To change a setting of the server, a test uses `supabase_admin` inside its own container.
+
+## What the harness does not stop
+
+The rules, the guard and the hooks are there for slips, not for someone who means to get around them.
+
+- The stop hook believes `logs/gate-last.json`: a session that writes that file by hand is let out.
+- The rules of `scripts/lint-findings.mjs` look at each expression where it is. A value that goes through a variable first (`const who = person.email`) gets past them.
+- The guard reads the command as text. A script that reads `.dev.vars`, or a list of containers that starts with one of ours, gets past it.
+- Without the private folder of the stories, as in CI, nothing notices that `progress/scenarios.json` was edited.
