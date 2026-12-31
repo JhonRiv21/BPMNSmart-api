@@ -1,0 +1,9 @@
+import type { DiagramRoom } from "../../rooms/diagram-room.ts";
+
+// What the platform hands the Worker: the bindings of wrangler.jsonc plus the variables of .dev.vars.example.
+export interface Env {
+  ROOMS: DurableObjectNamespace<DiagramRoom>;
+  DATABASE_URL: string;
+  PREPARED_STATEMENTS?: string;
+  WEB_ORIGINS: string;
+}

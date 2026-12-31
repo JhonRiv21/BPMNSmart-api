@@ -1,0 +1,24 @@
+# secrets
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# dependencies and builds
+node_modules/
+dist/
+.wrangler/
+supabase/.branches/
+supabase/.temp/
+
+# command output and local processes
+logs/
+*.log
+*.tsbuildinfo
+.DS_Store
+.idea/
+.vscode/
+
+# each person's local permissions
+.claude/settings.local.json

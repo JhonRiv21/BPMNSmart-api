@@ -1,0 +1,14 @@
+dist
+node_modules
+logs
+.wrangler
+package-lock.json
+
+# Generated
+docs/openapi/*.json
+progress/scenarios.json
+
+test/arch-fixtures/**
+
+# Prose: Prettier rewraps tables and paragraphs into huge diffs
+*.md

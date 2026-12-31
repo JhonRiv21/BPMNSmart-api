@@ -1,0 +1,38 @@
+# Local Postgres only. The other services of the stack stay off until a story needs them.
+# Ports 4930-4939 belong to this repo. scripts/lib/stack.mjs derives the test stack from this file.
+project_id = "bpmnsmart-api"
+
+[db]
+port = 4930
+shadow_port = 4931
+major_version = 17
+
+[db.pooler]
+enabled = false
+
+[db.seed]
+enabled = false
+
+[api]
+enabled = false
+
+[auth]
+enabled = false
+
+[realtime]
+enabled = false
+
+[storage]
+enabled = false
+
+[studio]
+enabled = false
+
+[local_smtp]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false

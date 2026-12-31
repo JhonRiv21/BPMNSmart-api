@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bpmnsmart-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "DiagramRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DiagramRoom"] }],
+  // Once a day: the query that keeps the free Supabase project from being paused for inactivity.
+  "triggers": { "crons": ["17 6 * * *"] },
+  "observability": { "enabled": true },
+}

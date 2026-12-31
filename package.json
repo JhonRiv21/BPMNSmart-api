@@ -1,0 +1,54 @@
+{
+  "name": "bpmnsmart-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API of BPMNSmart, a collaborative BPMN 2.0 editor: REST, one real-time room per diagram, and Postgres.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.7"
+  },
+  "scripts": {
+    "dev:up": "node scripts/dev-up.mjs",
+    "dev:down": "node scripts/dev-down.mjs",
+    "gate": "node scripts/gate.mjs full",
+    "gate:quick": "node scripts/gate.mjs quick",
+    "progress": "node scripts/progress.mjs",
+    "typecheck": "node scripts/check.mjs typecheck",
+    "lint": "node scripts/check.mjs lint",
+    "lint:findings": "node scripts/lint-findings.mjs",
+    "lint:secrets": "node scripts/secrets.mjs repo",
+    "format": "prettier --write --log-level warn .",
+    "test": "node scripts/check.mjs test",
+    "test:integration": "node scripts/test-integration.mjs",
+    "build": "node scripts/check.mjs build",
+    "openapi:generate": "node scripts/openapi.mjs generate",
+    "openapi:check": "node scripts/openapi.mjs check",
+    "scenarios:sync": "node scripts/scenarios.mjs sync",
+    "scenarios:check": "node scripts/scenarios.mjs check",
+    "hooks:install": "git config core.hooksPath .githooks"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "1.8.0",
+    "hono": "5.0.7",
+    "postgres": "4.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@cloudflare/workers-types": "5.20261229.1",
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.3.0",
+    "prettier": "3.10.3",
+    "supabase": "3.8.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}
