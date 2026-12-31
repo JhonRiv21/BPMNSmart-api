@@ -48,7 +48,7 @@ const RULES = [
       git(String.raw`\bcommit\b[^|;&\n]*\s-[a-zA-Z]*n[a-zA-Z]*\b`) +
       // A whole section of the configuration, or another file of it, takes the hooks along.
       "|" +
-      git(String.raw`\bconfig\b[^|;&\n]*\s(?:--remove-s\w*|--ren\w*|remove-section|rename-section)(?=\s|$)`) +
+      git(String.raw`\bconfig\b[^|;&\n]*\s(?:--remove-s\w*|--ren[\w-]*|remove-section|rename-section)(?=\s|$)`) +
       String.raw`|\b[iI][nN][cC][lL][uU][dD][eE](?:[iI][fF]\S*)?\.[pP][aA][tT][hH]\b`,
     "Skipping or changing the git hooks.",
     "Fix what the hook rejects. `npm run hooks:install` is the only way to enable them.",
