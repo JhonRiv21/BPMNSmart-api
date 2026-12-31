@@ -26,3 +26,7 @@ The full contract is [docs/openapi/api.openapi.json](docs/openapi/api.openapi.js
 ## Work on it
 
 `npm run gate` runs every check: format, lint, module boundaries, types, contract, tests inside workerd, integration against a real Postgres and a search for secrets. [CLAUDE.md](CLAUDE.md) has the structure and the rules; [docs/decisions.md](docs/decisions.md), the reasons.
+
+## License
+
+[MIT](LICENSE).
