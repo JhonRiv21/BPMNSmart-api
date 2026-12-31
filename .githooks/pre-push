@@ -1,0 +1,19 @@
+#!/bin/sh
+# Pre-push: the remote never loses history. It rejects deleting a branch and any push that does not continue what the
+# remote already has. git feeds on stdin, one line per branch: <local ref> <local sha> <remote ref> <remote sha>.
+set -eu
+ZERO=0000000000000000000000000000000000000000
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_sha" = "$ZERO" ]; then
+    echo "pre-push: a branch is not deleted on the remote ($remote_ref). That is the owner's call." >&2
+    exit 1
+  fi
+  [ "$remote_sha" = "$ZERO" ] && continue
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    echo "pre-push: $local_ref does not continue what the remote has in $remote_ref (rewritten history or forced push)." >&2
+    echo "Bring the remote changes in and resolve them with a new commit." >&2
+    exit 1
+  fi
+done
+exit 0

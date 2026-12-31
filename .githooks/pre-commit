@@ -1,0 +1,56 @@
+#!/bin/sh
+# Pre-commit: checks and formats what is being committed, nothing else. Enabled with `npm run hooks:install`.
+# It uses the repo's own tools and never npx, which falls back to other versions when one is missing.
+# Types and tests stay out: they belong to the gate, which also repeats everything done here.
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+BIN=node_modules/.bin
+for tool in prettier eslint; do
+  [ -x "$BIN/$tool" ] || { echo "pre-commit: $BIN/$tool is missing; run npm ci" >&2; exit 1; }
+done
+
+refuse() {
+  echo "pre-commit: $1 Nothing was committed." >&2
+  exit 1
+}
+staged() { git diff --cached --name-only --diff-filter=ACMR; }
+
+# Before formatting, so a rejection leaves no half-touched files.
+node scripts/secrets.mjs staged >&2 || refuse "There may be a secret in what was about to be committed."
+node scripts/lint-findings.mjs >&2 || refuse "A known mistake is back."
+
+if git diff --cached --name-only | grep -q '^progress/scenarios\.json$'; then
+  node scripts/scenarios.mjs check >&2 || refuse "The list of scenarios is not edited by hand."
+fi
+
+# The web builds on the contract: a commit that touches the routes never leaves it behind.
+if git diff --cached --name-only | grep -q -E '^(src/|docs/openapi/)'; then
+  node scripts/openapi.mjs check >&2 || refuse "The contract is not up to date with the routes."
+fi
+
+candidates=""
+for f in $(staged | grep -E '\.(ts|js|mjs|cjs|json|jsonc|yml|yaml)$' || true); do
+  case "$($BIN/prettier --file-info "$f")" in
+    *'"ignored": false'*) candidates="$candidates $f" ;;
+  esac
+done
+[ -z "$candidates" ] && exit 0
+
+# Formatting a file that also has unstaged edits would add those edits to the commit.
+for f in $candidates; do
+  [ -z "$(git diff --name-only -- "$f")" ] || refuse "$f is staged and also has unstaged changes: add them or stash them."
+done
+
+# shellcheck disable=SC2086
+$BIN/prettier --write --log-level warn $candidates
+code=""
+for f in $candidates; do
+  case "$f" in *.ts | *.js | *.mjs | *.cjs) code="$code $f" ;; esac
+done
+if [ -n "$code" ]; then
+  # shellcheck disable=SC2086
+  $BIN/eslint --fix --no-warn-ignored $code >&2 || refuse "ESLint left errors it could not fix."
+fi
+# shellcheck disable=SC2086
+git add -- $candidates

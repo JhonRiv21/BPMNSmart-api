@@ -1,0 +1,52 @@
+{
+  "note": "Generated from the stories by the coordinator. Never edit by hand. Titles are in Spanish, as the stories are.",
+  "total": 5,
+  "scenarios": [
+    {
+      "id": "H00-01",
+      "story": "H00",
+      "title": "El lienzo aparece sin iniciar sesión",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "6d9c53188555a555"
+    },
+    {
+      "id": "H00-02",
+      "story": "H00",
+      "title": "La aplicación dice que el servidor está disponible",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "3dcb6c6f7ec3ec6a"
+    },
+    {
+      "id": "H00-03",
+      "story": "H00",
+      "title": "La aplicación dice que trabaja sin conexión",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "b251931328b88497"
+    },
+    {
+      "id": "H00-04",
+      "story": "H00",
+      "title": "La API dice si la base no responde",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "ad6e132701b69847"
+    },
+    {
+      "id": "H00-05",
+      "story": "H00",
+      "title": "Dos conexiones a la misma sala se ven entre sí",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "9b424691c3f80383"
+    }
+  ]
+}
