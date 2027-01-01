@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { database, databaseUrl, startWorker, WEB } from "./stack.ts";
+import { database, databaseUrl, query, startWorker, WEB } from "./stack.ts";
 
 let worker: Awaited<ReturnType<typeof startWorker>>;
 const health = async (at = worker.url) => {
@@ -36,8 +36,12 @@ describe("GET /health with the database on", () => {
     try {
       database.logStatements(true);
       const since = database.now();
+      // The log is asked for by the second, and the case before may fit in the same one: only what comes after this.
+      const mark = crypto.randomUUID();
+      const afterMark = () => database.logsSince(since).split(mark).slice(1).join("");
+      await expect.poll(() => query(`select '${mark}'`).then(afterMark)).not.toBe("");
       expect((await health(other.url)).status).toBe(200);
-      const statement = () => /execute ([^:]+): select 1 as ping/.exec(database.logsSince(since))?.[1];
+      const statement = () => /execute ([^:]+): select 1 as ping/.exec(afterMark())?.[1];
       await expect.poll(statement).toBeDefined();
       expect(statement() === "<unnamed>").toBe(unnamed);
     } finally {
