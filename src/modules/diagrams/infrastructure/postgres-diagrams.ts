@@ -1,4 +1,4 @@
-import type { Database } from "../../../platform/db/database.ts";
+import { ValueRefusedError, type Database } from "../../../platform/db/database.ts";
 import type { Diagram } from "../domain/diagram.ts";
 import type { DiagramContents } from "../ports/diagram-contents.ts";
 import type { DiagramRepository } from "../ports/diagram-repository.ts";
@@ -73,7 +73,7 @@ export const createPostgresDiagrams = (database: Database): DiagramRepository =>
 // The same, for the content. Only the room of the diagram uses it.
 export const createPostgresContents = (database: Database): DiagramContents => ({
   save: async ({ ownerId, diagramId }, content) => {
-    const [row] = await database.use(
+    const saved = database.use(
       (sql) => sql<{ updated_at: Date }>`
         with own as (
           update bpmnsmart.diagrams set updated_at = now()
@@ -86,7 +86,12 @@ export const createPostgresContents = (database: Database): DiagramContents => (
         )
         select updated_at from own`,
     );
-    return row?.updated_at;
+    try {
+      return (await saved)[0]?.updated_at;
+    } catch (error) {
+      if (error instanceof ValueRefusedError) return "refused";
+      throw error;
+    }
   },
 
   read: async ({ ownerId, diagramId }) => {

@@ -14,6 +14,16 @@ export interface Database {
   transaction<T>(work: (sql: Sql) => Promise<T>): Promise<T>;
 }
 
+// The database answered, and does not take this value: the same one will be refused again.
+export class ValueRefusedError extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super("The database refused a value");
+    this.code = code;
+  }
+}
+
 export class DatabaseUnavailableError extends UnavailableError {
   constructor(code: string) {
     super("The database", code);

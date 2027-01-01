@@ -35,7 +35,9 @@
           "error": {
             "type": "string",
             "enum": [
+              "content_refused",
               "content_too_large",
+              "content_unreadable",
               "diagram_limit_reached",
               "internal_error",
               "invalid_request",
@@ -43,6 +45,7 @@
               "not_found",
               "origin_not_allowed",
               "service_unavailable",
+              "too_many_requests",
               "unauthorized",
               "unsupported_media_type",
               "upgrade_required"
@@ -774,7 +777,7 @@
           }
         ],
         "summary": "Save the content, joined to what there is",
-        "description": "A Yjs update (version 1), such as the whole document. It is one more change: it reaches whoever has the diagram open, and nothing that was there is lost. For whoever saves without a connection to the room.",
+        "description": "A Yjs update (version 1), such as the whole document. It is one more change: it reaches whoever has the diagram open, and nothing that was there is lost. For whoever saves without a connection to the room. After a 503 it may be in the room already, on its way to the database: sending it again is safe, because what is already there is not joined twice.",
         "parameters": [
           {
             "schema": {
@@ -849,7 +852,7 @@
             }
           },
           "413": {
-            "description": "`content_too_large`: more than 2097152 bytes, or the document would be. Nothing changes",
+            "description": "`content_too_large`: more than 2097152 bytes, or the document would be. Nothing changes. A document that is already over the limit only takes what makes it smaller",
             "content": {
               "application/json": {
                 "schema": {
@@ -860,6 +863,36 @@
           },
           "415": {
             "description": "The body is not application/octet-stream",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`content_refused`: the room took it and the database does not. Insisting is of no use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: this diagram was saved too many times within a minute. Nothing changes",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait"
+                },
+                "required": true,
+                "description": "Seconds to wait"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -956,6 +989,16 @@
           },
           "405": {
             "description": "The path exists and does not take that method; `Allow` lists the ones it takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`content_unreadable`: what is saved is not a Yjs document. Saving a good one replaces it; until then it stays",
             "content": {
               "application/json": {
                 "schema": {
@@ -1084,7 +1127,7 @@
     "/rooms/{diagramId}": {
       "get": {
         "summary": "Real-time room of a diagram (WebSocket)",
-        "description": "It is opened with two subprotocols: `bpmnsmart.v1` and `ticket.<ticket>`, with a ticket of `POST /diagrams/{diagramId}/room-ticket`. The messages are in `docs/room-protocol.md`. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 2098176 bytes at once, or more than 16384 of awareness\n- 4002 `room_full`: the room already has 50 connections\n- 4003 `document_too_large`: its change would take the document over 2097152 bytes, and was not taken. Coming back with that change in place ends the same way\n- 4004 `invalid_message`: it sent something that is not of the protocol\n- 4005 `diagram_deleted`: the diagram no longer exists. Do not come back\n- 4006 `room_restarted`: the room lost changes it had not confirmed yet. Come back, and the synchronization sends them again\n- 4007 `read_only`: its ticket only lets it look, and it sent a change\n- 4008 `stay_over`: it has been in for 60 minutes. Ask for another ticket\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
+        "description": "It is opened with two subprotocols: `bpmnsmart.v1` and `ticket.<ticket>`, with a ticket of `POST /diagrams/{diagramId}/room-ticket`. The messages are in `docs/room-protocol.md`. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 2098176 bytes at once, or more than 16384 of awareness\n- 4002 `room_full`: the room already has 50 connections\n- 4003 `document_too_large`: its change would take the document over 2097152 bytes, and was not taken. Coming back with that change in place ends the same way. Over the limit, only what makes it smaller is taken\n- 4004 `invalid_message`: it sent something that is not of the protocol\n- 4005 `diagram_deleted`: the diagram no longer exists. Do not come back\n- 4006 `room_restarted`: the room lost changes it had not confirmed yet. Come back, and the synchronization sends them again\n- 4007 `read_only`: its ticket only lets it look, and it sent a change\n- 4008 `stay_over`: it has been in for 60 minutes. Ask for another ticket\n- 4009 `content_unreadable`: what is saved is not a Yjs document, so there is nothing to draw. A `PUT` of a good one replaces it\n- 4010 `too_often`: more than 60 connections came into the room within a minute. Wait before coming back\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
         "parameters": [
           {
             "schema": {

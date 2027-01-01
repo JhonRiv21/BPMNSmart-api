@@ -1,10 +1,20 @@
 import { evictDurableObject, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { MAX_AWARENESS_BYTES, MAX_CONNECTIONS, MAX_DOCUMENT_BYTES, MAX_MESSAGE_BYTES, PROTOCOL } from "../limits.ts";
-import type { Unsaved } from "../room-store.ts";
+import {
+  MAX_AWARENESS_BYTES,
+  MAX_CONNECTIONS,
+  MAX_DOCUMENT_BYTES,
+  MAX_ENTRIES_PER_MINUTE,
+  MAX_MESSAGE_BYTES,
+  MAX_REQUESTS_PER_MINUTE,
+  PROTOCOL,
+  WRITE_SPACING_MS,
+} from "../limits.ts";
+import type { RoomContents } from "../ports.ts";
+import type { Saving } from "../room-store.ts";
 import { ANA, askWith, connect, ONE, open, OTHER, prepare, rooms, ticketFor } from "./client.ts";
-import { contentOf, decoded, documentWith, updateOf } from "./yjs-client.ts";
+import { contentOf, decoded, documentWith, listen, updateOf } from "./yjs-client.ts";
 
 const diagram = { diagramId: ONE, ownerId: ANA };
 const room = () => rooms.getByName(ONE);
@@ -14,6 +24,18 @@ const live = async () => {
 };
 const inRoom = <T>(look: (storage: DurableObjectStorage, state: DurableObjectState) => T | Promise<T>) =>
   runInDurableObject(room(), (_room, state) => look(state.storage, state));
+// What Postgres would answer. Without this, that nobody is there.
+const pretend = (contents: Partial<RoomContents>) =>
+  runInDurableObject(room(), (it) => {
+    Object.defineProperty(it, "contents", { value: contents, configurable: true });
+  });
+// A long text put in at once, which each letter taken out makes grow by more than what the change weighs.
+const longText = (bytes: number) => {
+  const doc = new Y.Doc();
+  doc.getText("t").insert(0, "x".repeat(bytes));
+  return doc;
+};
+const weightOf = (doc: Y.Doc) => Y.encodeStateAsUpdate(doc).byteLength;
 const isOpen = ({ socket }: { socket: WebSocket }) => socket.readyState === WebSocket.OPEN;
 // An awareness message of one client, as y-protocols writes it.
 const awareness = (json: string) => {
@@ -52,7 +74,7 @@ describe("the document of a room", () => {
       const ben = await open(ONE);
       await expect.poll(() => contentOf(ben.doc)).toEqual({ task: "first", gateway: "second" });
       // Not in Postgres yet, and the room knows it.
-      expect(await inRoom((storage) => storage.kv.get<Unsaved>("unsaved"))).toBeDefined();
+      expect(await inRoom((storage) => storage.kv.get<Saving>("saving")?.at)).toBeDefined();
       if (webSockets === "close") return;
       // The connection that was there goes on as if nothing had happened.
       ana.elements.set("event", "third");
@@ -148,6 +170,170 @@ describe("the document of a room", () => {
     expect(Object.keys((await live()) as object).sort()).toEqual(["more", "small"]);
   });
 
+  it("[H22-09] small deletions in a long text do not take it over the limit either", async () => {
+    const ana = await open(ONE, longText(MAX_DOCUMENT_BYTES - 5_030));
+    await ana.saved();
+    for (let i = 0; i < 400; i += 1) ana.doc.getText("t").delete(10 + i * 50, 1);
+    expect(await ana.closed).toBe(4003);
+    const result = await room().read(diagram);
+    const bytes = result.outcome === "read" ? (result.content?.byteLength ?? 0) : 0;
+    expect(bytes).toBeGreaterThan(MAX_DOCUMENT_BYTES - 5_000);
+    expect(bytes).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);
+    const eve = await connect(ONE);
+    await expect.poll(() => eve.numbers(102)[0]?.[0]).toBeGreaterThanOrEqual(bytes);
+  });
+
+  it("a document that is already over the limit only takes what makes it smaller, and gets to Postgres", async () => {
+    const doc = longText(MAX_DOCUMENT_BYTES + 20_000);
+    await prepare(ONE, Y.encodeStateAsUpdate(doc));
+    const saved: number[] = [];
+    await pretend({ save: (_diagram, content) => (saved.push(content.byteLength), Promise.resolve(new Date())) });
+    const ana = await open(ONE, doc);
+    await expect.poll(() => ana.numbers(102)).toEqual([[weightOf(doc), MAX_DOCUMENT_BYTES]]);
+    ana.doc.getText("t").delete(0, 10_000);
+    await ana.saved();
+    expect(await room().save(diagram, documentWith({ more: "x" }))).toEqual({ outcome: "too_large" });
+    expect(saved).toEqual([]);
+    expect(await runDurableObjectAlarm(room())).toBe(true);
+    // The alarm went off before its time: it only looked.
+    await inRoom((storage) => storage.kv.put("saving", { at: 1, failures: 0, requests: [] }));
+    await runDurableObjectAlarm(room());
+    expect(saved).toEqual([weightOf(ana.doc)]);
+    ana.elements.set("more", "x");
+    expect(await ana.closed).toBe(4003);
+  });
+
+  it("when Postgres refuses the document it says so once, does not insist, and the next change tries again", async () => {
+    let answer: Date | "refused" = "refused";
+    let asked = 0;
+    const ana = await open(ONE);
+    await pretend({ save: () => ((asked += 1), Promise.resolve(answer)) });
+    const saveNow = async () => {
+      await inRoom((storage) => {
+        const saving = storage.kv.get<Saving>("saving");
+        if (saving?.at !== undefined) storage.kv.put("saving", { ...saving, at: 1 });
+      });
+      await runDurableObjectAlarm(room());
+    };
+    ana.elements.set("task", "kept");
+    await ana.saved();
+    await saveNow();
+    await saveNow();
+    expect(asked).toBe(1);
+    expect(await live()).toEqual({ task: "kept" });
+    const ben = await open(ONE);
+    await expect.poll(() => ben.numbers(101)).toEqual([[2]]);
+    ana.elements.set("task", "again");
+    await ana.saved();
+    await saveNow();
+    expect(asked).toBe(2);
+    expect(await room().save(diagram, documentWith({ gateway: "api" }))).toEqual({ outcome: "refused" });
+    answer = new Date();
+    ana.elements.set("task", "better");
+    await ana.saved();
+    await saveNow();
+    await expect.poll(() => ana.numbers(101)).toEqual([[2], [0]]);
+  });
+
+  it("writes again the whole once the changes weigh enough, and loses nothing", async () => {
+    const ana = await open(ONE);
+    const sizes = () => inRoom(({ kv }) => ["whole", "recent"].map((key) => kv.get<Uint8Array>(key)?.byteLength ?? 0));
+    ana.elements.set("first", "x");
+    await ana.saved();
+    const [small = 0] = await sizes();
+    ana.elements.set("big", "y".repeat(40_000));
+    await ana.saved();
+    expect(await sizes()).toEqual([small, expect.any(Number)]);
+    ana.elements.set("bigger", "z".repeat(40_000));
+    ana.elements.delete("first");
+    await ana.saved();
+    const [whole = 0, recent] = await sizes();
+    expect(whole).toBeGreaterThan(80_000);
+    expect(recent).toBe(0);
+    await evictDurableObject(room(), { webSockets: "hibernate" });
+    expect(await live()).toEqual(contentOf(ana.doc));
+  });
+
+  it("never writes twice within the spacing, whatever asks for it, until the last one leaves", async () => {
+    const ana = await open(ONE);
+    await pretend({ save: () => Promise.resolve(new Date()) });
+    const moments: number[] = [];
+    await inRoom(({ kv }) => {
+      const put = kv.put.bind(kv);
+      Object.defineProperty(kv, "put", {
+        value: (key: string, value: unknown) => {
+          if (key === "whole" || key === "recent") moments.push(Date.now());
+          put(key, value);
+        },
+      });
+    });
+    await ana.saved();
+    for (let i = 0; i < 4; i += 1) {
+      ana.elements.set("task", String(i));
+      expect(await room().save(diagram, documentWith({ [`api${i}`]: "x" }))).toMatchObject({ outcome: "saved" });
+    }
+    ana.elements.set("task", "last");
+    await expect.poll(live).toMatchObject({ task: "last" });
+    const gaps = moments.slice(1).map((moment, i) => moment - (moments[i] ?? 0));
+    expect(gaps.length).toBeGreaterThanOrEqual(3);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(WRITE_SPACING_MS);
+    const before = moments.length;
+    ana.socket.close(1000);
+    await ana.closed;
+    await expect.poll(() => moments.length, { timeout: 1_000 }).toBe(before + 1);
+  });
+
+  it("the API saves so many times a minute through a room, and whatever is not taken does not count", async () => {
+    await prepare(ONE);
+    await pretend({ save: () => Promise.resolve(new Date()) });
+    const save = (content: Uint8Array) => room().save(diagram, content);
+    expect(await save(new Uint8Array([1, 2, 3]))).toEqual({ outcome: "invalid" });
+    const content = documentWith({ task: "x" });
+    for (let i = 0; i < MAX_REQUESTS_PER_MINUTE; i += 1)
+      expect(await save(content)).toMatchObject({ outcome: "saved" });
+    await evictDurableObject(room());
+    const late = await save(documentWith({ late: "x" }));
+    expect(late).toEqual({ outcome: "too_often", seconds: expect.any(Number) as number });
+    expect(late.outcome === "too_often" && late.seconds > 0 && late.seconds <= 60).toBe(true);
+    expect(await live()).toEqual({ task: "x" });
+    await inRoom(({ kv }) => {
+      const saving = kv.get<Saving>("saving");
+      kv.put("saving", { ...saving, requests: saving?.requests.map((moment) => moment - 60_000) });
+    });
+    await pretend({ save: () => Promise.resolve(new Date()) });
+    expect(await save(content)).toMatchObject({ outcome: "saved" });
+  });
+
+  it("a content that is not a document opens nothing and is not copied; a good one takes its place", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3, 4]);
+    for (const content of [png, new Uint8Array([0, 0, 1, 2, 3])]) {
+      await pretend({ read: () => Promise.resolve(content), save: () => Promise.resolve(new Date()) });
+      expect(await room().read(diagram)).toEqual({ outcome: "unreadable" });
+      const { webSocket } = await askWith(ONE, await ticketFor(ONE));
+      if (!webSocket) throw new Error("the answer brought no socket");
+      const ana = listen(webSocket);
+      webSocket.accept();
+      expect(await ana.closed).toBe(4009);
+      expect(await room().save(diagram, png)).toEqual({ outcome: "invalid" });
+      expect(await inRoom(({ kv }) => [...kv.list()])).toEqual([]);
+    }
+    expect(await room().save(diagram, documentWith({ task: "new" }))).toMatchObject({ outcome: "saved" });
+    expect(await live()).toEqual({ task: "new" });
+  });
+
+  it("[H22-04] an open room does not take whoever has the owner wrong", async () => {
+    const ana = await open(ONE);
+    ana.elements.set("task", "Ana");
+    await ana.saved();
+    const wrong = { diagramId: ONE, ownerId: OTHER };
+    expect(await room().read(wrong)).toEqual({ outcome: "no_diagram" });
+    expect(await room().save(wrong, documentWith({ evil: "x" }))).toEqual({ outcome: "no_diagram" });
+    expect(await room().remove(wrong)).toEqual({ outcome: "no_diagram" });
+    expect((await askWith(ONE, await ticketFor(ONE, { ownerId: OTHER }))).status).toBe(404);
+    expect(isOpen(ana)).toBe(true);
+    expect(await live()).toEqual({ task: "Ana" });
+  });
+
   it("a whole document of the largest size comes in at once", async () => {
     const doc = new Y.Doc();
     doc.getMap("elements").set("big", "x".repeat(MAX_DOCUMENT_BYTES - 100));
@@ -182,13 +368,13 @@ describe("the document of a room", () => {
     const waits: number[] = [];
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       await inRoom((storage) => {
-        storage.kv.put("unsaved", { ...storage.kv.get<Unsaved>("unsaved"), at: Date.now() });
+        storage.kv.put("saving", { ...storage.kv.get<Saving>("saving"), at: Date.now() });
       });
       expect(await runDurableObjectAlarm(room())).toBe(true);
-      const unsaved = await inRoom((storage) => storage.kv.get<Unsaved>("unsaved"));
-      expect(unsaved?.failures).toBe(attempt);
-      waits.push(Math.round(((unsaved?.at ?? 0) - Date.now()) / 1000));
-      expect(await inRoom((storage) => storage.getAlarm())).toBe(unsaved?.at);
+      const saving = await inRoom((storage) => storage.kv.get<Saving>("saving"));
+      expect(saving?.failures).toBe(attempt);
+      waits.push(Math.round(((saving?.at ?? 0) - Date.now()) / 1000));
+      expect(await inRoom((storage) => storage.getAlarm())).toBe(saving?.at);
     }
     expect(waits).toEqual([5, 10, 20]);
     expect(ana.numbers(101)).toEqual([[1]]);
@@ -223,8 +409,13 @@ describe("the connections of a room", () => {
     expect(first.status).toBe(101);
     first.webSocket?.accept();
     await evictDurableObject(room());
+    const log = vi.spyOn(console, "log");
     const again = await askWith(ONE, ticket);
     expect(again.status).toBe(401);
+    expect(log.mock.calls.map(([line]) => JSON.parse(String(line)) as object)).toEqual([
+      { level: "info", event: "ticket_rejected", diagramId: ONE, cause: "used" },
+    ]);
+    log.mockRestore();
     expect(await again.json()).toEqual({ error: "unauthorized" });
   });
 
@@ -355,6 +546,24 @@ describe("the connections of a room", () => {
     next.elements.set("task", "x");
     await next.saved();
     expect(isOpen(next)).toBe(true);
+  });
+
+  it("closes with 4010 whoever comes when too many came in within a minute, without writing anything", async () => {
+    await prepare(ONE);
+    const entries = (from: number) =>
+      Object.fromEntries(Array.from({ length: MAX_ENTRIES_PER_MINUTE }, (_, i) => [`ticket-${i}`, from]));
+    await inRoom(({ kv }) => {
+      kv.put("entries", entries(Date.now() - 30_000));
+    });
+    const late = await connect(ONE);
+    expect(await late.closed).toBe(4010);
+    expect(await inRoom(({ kv }) => Object.keys(kv.get<object>("entries") ?? {}))).toHaveLength(MAX_ENTRIES_PER_MINUTE);
+    await inRoom(({ kv }) => {
+      kv.put("entries", entries(Date.now() - 61_000));
+    });
+    const next = await open(ONE);
+    await next.saved();
+    expect(await inRoom(({ kv }) => Object.keys(kv.get<object>("entries") ?? {}))).toHaveLength(1);
   });
 
   it("is the same room whatever the case of the id, and lets in a page of an allowed origin", async () => {

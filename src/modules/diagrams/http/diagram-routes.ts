@@ -133,7 +133,7 @@ const saveContent = createRoute({
   path: "/diagrams/{diagramId}/content",
   summary: "Save the content, joined to what there is",
   description:
-    "A Yjs update (version 1), such as the whole document. It is one more change: it reaches whoever has the diagram open, and nothing that was there is lost. For whoever saves without a connection to the room.",
+    "A Yjs update (version 1), such as the whole document. It is one more change: it reaches whoever has the diagram open, and nothing that was there is lost. For whoever saves without a connection to the room. After a 503 it may be in the room already, on its way to the database: sending it again is safe, because what is already there is not joined twice.",
   request: { params, body: { required: true, content: binary } },
   responses: {
     ...privateResponses(),
@@ -141,9 +141,14 @@ const saveContent = createRoute({
     400: errorResponse("The id of the diagram is not a UUID, or the content is not a Yjs update"),
     404: missing,
     413: errorResponse(
-      `\`content_too_large\`: more than ${MAX_CONTENT_BYTES} bytes, or the document would be. Nothing changes`,
+      `\`content_too_large\`: more than ${MAX_CONTENT_BYTES} bytes, or the document would be. Nothing changes. A document that is already over the limit only takes what makes it smaller`,
     ),
     415: badMediaType(BINARY),
+    422: errorResponse("`content_refused`: the room took it and the database does not. Insisting is of no use"),
+    429: {
+      ...errorResponse("`too_many_requests`: this diagram was saved too many times within a minute. Nothing changes"),
+      headers: z.object({ "Retry-After": z.string().openapi({ description: "Seconds to wait" }) }),
+    },
   },
 });
 
@@ -160,6 +165,9 @@ const readContent = createRoute({
     204: { description: "Nothing has been saved yet" },
     400: badId,
     404: missing,
+    409: errorResponse(
+      "`content_unreadable`: what is saved is not a Yjs document. Saving a good one replaces it; until then it stays",
+    ),
   },
 });
 
@@ -227,6 +235,12 @@ export const diagramRoutes = (diagrams: DiagramRepository, live: LiveContent) =>
           return c.json({ error: "content_too_large" } satisfies ErrorBody, 413);
         case "invalid":
           return c.json({ error: "invalid_request" } satisfies ErrorBody, 400);
+        case "refused":
+          return c.json({ error: "content_refused" } satisfies ErrorBody, 422);
+        case "too_often":
+          return c.json({ error: "too_many_requests" } satisfies ErrorBody, 429, {
+            "Retry-After": String(saved.seconds),
+          });
         case "no_diagram":
           return c.json(NOT_FOUND, 404);
         case "unavailable":
@@ -239,6 +253,7 @@ export const diagramRoutes = (diagrams: DiagramRepository, live: LiveContent) =>
       const saved = await live.read({ ownerId, diagramId });
       if (saved.outcome !== "read") {
         if (saved.outcome === "unavailable") throw unavailable();
+        if (saved.outcome === "unreadable") return c.json({ error: "content_unreadable" } satisfies ErrorBody, 409);
         return c.json(NOT_FOUND, 404);
       }
       if (!saved.content) return c.body(null, 204);

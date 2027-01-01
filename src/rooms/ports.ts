@@ -18,15 +18,19 @@ export interface Pass extends DiagramRef {
 export interface RoomContents {
   // null while nothing has been saved; undefined when there is no such diagram.
   read(diagram: DiagramRef): Promise<Uint8Array | null | undefined>;
-  // When it was saved, or undefined when there is no such diagram.
-  save(diagram: DiagramRef, content: Uint8Array): Promise<Date | undefined>;
+  // When it was saved; undefined when there is no such diagram; "refused" when this content will never be taken. It
+  // throws when it is worth trying again.
+  save(diagram: DiagramRef, content: Uint8Array): Promise<Date | "refused" | undefined>;
   remove(diagram: DiagramRef): Promise<boolean>;
 }
 
 // What the API asks of a room. An error thrown inside loses its class on the way out, so each outcome has a name.
 export type Saved =
-  { outcome: "saved"; updatedAt: Date } | { outcome: "too_large" | "invalid" | "no_diagram" | "unavailable" };
-export type Read = { outcome: "read"; content: Uint8Array | null } | { outcome: "no_diagram" | "unavailable" };
+  | { outcome: "saved"; updatedAt: Date }
+  | { outcome: "too_often"; seconds: number }
+  | { outcome: "too_large" | "invalid" | "refused" | "no_diagram" | "unavailable" };
+export type Read =
+  { outcome: "read"; content: Uint8Array | null } | { outcome: "unreadable" | "no_diagram" | "unavailable" };
 export type Removed = { outcome: "removed" | "no_diagram" | "unavailable" };
 
 export interface Rooms {

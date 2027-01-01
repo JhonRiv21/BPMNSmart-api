@@ -20,6 +20,7 @@ import {
   WRITE_SPACING_MS,
 } from "./limits.ts";
 import {
+  DATABASE,
   queryAwarenessMessage,
   readMessage,
   savingMessage,
@@ -30,7 +31,7 @@ import {
   updateMessage,
 } from "./messages.ts";
 import type { DiagramRef, Pass, Read, Removed, RoomContents, Saved } from "./ports.ts";
-import { RoomDocument } from "./room-document.ts";
+import { readContent, RoomDocument } from "./room-document.ts";
 import { RoomStore } from "./room-store.ts";
 
 // What a connection carries with it while the room sleeps.
@@ -51,11 +52,12 @@ export abstract class DiagramRoom extends DurableObject<Env> {
   protected abstract readonly contents: RoomContents;
   readonly #store: RoomStore;
   #document: RoomDocument | undefined;
-  #opening: Promise<boolean> | undefined;
+  #opening: Promise<Opened> | undefined;
   #saving: Promise<unknown> = Promise.resolve();
   #changedSinceSave = false;
   #writeTimer: ReturnType<typeof setTimeout> | null = null;
   #lastWrite = 0;
+  #waitingForWrite: (() => void)[] = [];
   // Goes up when the diagram is deleted, so that whatever was half way does not bring it back.
   #life = 0;
 
@@ -73,12 +75,9 @@ export abstract class DiagramRoom extends DurableObject<Env> {
   // Someone with a pass the Worker has checked.
   override async fetch(request: Request): Promise<Response> {
     const pass = JSON.parse(request.headers.get(PASS_HEADER) ?? "") as Pass;
-    try {
-      if (!(await this.#open(pass))) return refuse("not_found", 404);
-    } catch (error) {
-      return this.#failed("room_open_failed", pass, error) && refuse("service_unavailable", 503);
-    }
-    if (!this.#store.useTicket(pass.ticketId, pass.expiresAt)) return refuse("unauthorized", 401);
+    const opened = await this.#open(pass);
+    if (opened === "no_diagram") return refuse("not_found", 404);
+    if (opened === "unavailable") return refuse("service_unavailable", 503);
 
     const { 0: client, 1: server } = new WebSocketPair();
     const answer = new Response(null, {
@@ -86,11 +85,19 @@ export abstract class DiagramRoom extends DurableObject<Env> {
       webSocket: client,
       headers: { "Sec-WebSocket-Protocol": PROTOCOL },
     });
-    if (this.#connected().length >= MAX_CONNECTIONS) {
-      // Let in only to be told why: a browser cannot read the answer of a refused upgrade.
+    // Let in only to be told why: a browser cannot read the answer of a refused upgrade.
+    const turnAway = (why: { code: number; reason: string }) => {
       server.accept();
-      server.close(CLOSE.roomFull.code, CLOSE.roomFull.reason);
+      bye(server, why);
       return answer;
+    };
+    if (opened === "unreadable") return turnAway(CLOSE.contentUnreadable);
+    if (this.#connected().length >= MAX_CONNECTIONS) return turnAway(CLOSE.roomFull);
+    const entry = this.#store.useTicket(pass.ticketId);
+    if (entry === "too_often") return turnAway(CLOSE.tooOften);
+    if (entry === "used") {
+      logger.info("ticket_rejected", { diagramId: pass.diagramId, cause: "used" });
+      return refuse("unauthorized", 401);
     }
     this.ctx.acceptWebSocket(server);
     const mayEdit = pass.permission === "edit";
@@ -100,7 +107,9 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     server.send(sizeMessage(document.size, MAX_DOCUMENT_BYTES));
     // Whoever may only look is not asked for what it has.
     if (mayEdit) server.send(step1Message(document.stateVector));
-    if (this.#store.unsaved?.failures) server.send(savingMessage(true));
+    const { failures, isRefused } = this.#store.saving;
+    if (isRefused) server.send(savingMessage(DATABASE.refuses));
+    else if (failures > 0) server.send(savingMessage(DATABASE.doesNotAnswer));
     this.#tellOthers(server, queryAwarenessMessage());
     return answer;
   }
@@ -151,31 +160,35 @@ export abstract class DiagramRoom extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     this.#store.alarmWentOff();
     this.#showOut();
-    const { unsaved } = this.#store;
-    if (unsaved && unsaved.at <= Date.now()) await this.#save();
+    const { at } = this.#store.saving;
+    if (at !== undefined && at <= Date.now()) await this.#save();
     this.#setAlarm();
   }
 
   // The three below are for the routes of the API, which have already checked whose diagram it is. They go through the
   // room even when nobody is in it, so there is never a second way to the content to race with this one.
   async read(diagram: DiagramRef): Promise<Read> {
-    try {
-      if (!(await this.#open(diagram))) return { outcome: "no_diagram" };
-    } catch (error) {
-      return this.#failed("room_open_failed", diagram, error) && { outcome: "unavailable" };
-    }
+    const opened = await this.#open(diagram);
+    if (opened !== "open") return { outcome: opened };
     const document = this.#doc();
     return { outcome: "read", content: document.isEmpty ? null : document.encode() };
   }
 
   async save(diagram: DiagramRef, content: Uint8Array): Promise<Saved> {
-    try {
-      if (!(await this.#open(diagram))) return { outcome: "no_diagram" };
-    } catch (error) {
-      return this.#failed("room_open_failed", diagram, error) && { outcome: "unavailable" };
+    const opened = await this.#open(diagram);
+    if (opened === "no_diagram" || opened === "unavailable") return { outcome: opened };
+    const seconds = this.#store.secondsToWait();
+    if (seconds > 0) return { outcome: "too_often", seconds };
+    if (opened === "unreadable") {
+      // Nobody can draw what there is. A good document takes its place, and anything else leaves it there.
+      const document = readContent(content);
+      if (!document) return { outcome: "invalid" };
+      if (document.byteLength > MAX_DOCUMENT_BYTES) return { outcome: "too_large" };
+      this.#store.begin({ diagramId: diagram.diagramId, ownerId: diagram.ownerId }, null);
     }
     const taken = this.#doc().take(content);
     if (taken === "invalid" || taken === "too_large") return { outcome: taken };
+    this.#store.countRequest();
     if (taken === "changed") {
       this.#tellOthers(undefined, updateMessage(content));
       this.#changed();
@@ -184,10 +197,12 @@ export abstract class DiagramRoom extends DurableObject<Env> {
   }
 
   async remove(diagram: DiagramRef): Promise<Removed> {
+    if (!this.#isOf(diagram)) return { outcome: "no_diagram" };
     // Were the object to die after Postgres deletes and before the room does, this save would find no diagram, and
     // finish the work.
-    if (this.#store.diagram && !this.#store.unsaved) {
-      this.#store.unsaved = { at: Date.now() + RETRY_FIRST_MS, failures: 0 };
+    const { saving } = this.#store;
+    if (this.#store.diagram && saving.at === undefined) {
+      this.#store.saving = { ...saving, at: Date.now() + RETRY_FIRST_MS };
       this.#setAlarm();
     }
     let removed;
@@ -200,18 +215,39 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     return { outcome: removed ? "removed" : "no_diagram" };
   }
 
-  // Brings the content from Postgres the first time. From then on the room has it, and is ahead. False: no such diagram.
-  async #open(diagram: DiagramRef): Promise<boolean> {
-    if (this.#store.diagram) return true;
-    return (this.#opening ??= this.#bring(diagram).finally(() => (this.#opening = undefined)));
+  // Every way into the room goes through here or through #isOf (F-008): that a route has looked before is not enough.
+  // It brings the content from Postgres the first time. From then on the room has it, and is ahead.
+  async #open(diagram: DiagramRef): Promise<Opened> {
+    if (!this.#store.diagram) {
+      const opened = await (this.#opening ??= this.#bring(diagram).finally(() => (this.#opening = undefined)));
+      if (opened !== "open") return opened;
+    }
+    return this.#store.diagram && this.#isOf(diagram) ? "open" : "no_diagram";
   }
 
-  async #bring({ diagramId, ownerId }: DiagramRef): Promise<boolean> {
+  // Whether whoever asks has the owner right. A room without a diagram does not know, and Postgres is the one to say.
+  #isOf({ ownerId }: DiagramRef): boolean {
+    const { diagram } = this.#store;
+    return !diagram || diagram.ownerId === ownerId;
+  }
+
+  async #bring({ diagramId, ownerId }: DiagramRef): Promise<Opened> {
     const life = this.#life;
-    const content = await this.contents.read({ diagramId, ownerId });
-    if (content === undefined || life !== this.#life) return false;
-    this.#store.begin({ diagramId, ownerId }, content);
-    return true;
+    let content;
+    try {
+      content = await this.contents.read({ diagramId, ownerId });
+    } catch (error) {
+      return this.#failed("room_open_failed", { diagramId, ownerId }, error) && "unavailable";
+    }
+    if (content === undefined || life !== this.#life) return "no_diagram";
+    const document = content && readContent(content);
+    if (document === undefined) {
+      // It stays where it is: here it would hide that someone mended it there.
+      logger.error("room_content_unreadable", { diagramId });
+      return "unreadable";
+    }
+    this.#store.begin({ diagramId, ownerId }, document);
+    return "open";
   }
 
   #doc(): RoomDocument {
@@ -250,8 +286,18 @@ export abstract class DiagramRoom extends DurableObject<Env> {
 
   #changed(): void {
     this.#changedSinceSave = true;
-    const wait = Math.max(FIRST_WRITE_MS, this.#lastWrite + WRITE_SPACING_MS - Date.now());
-    this.#writeTimer ??= setTimeout(() => this.#write(), wait);
+    this.#writeTimer ??= setTimeout(() => this.#write(), Math.max(FIRST_WRITE_MS, this.#untilNextWrite()));
+  }
+
+  #untilNextWrite(): number {
+    return this.#lastWrite + WRITE_SPACING_MS - Date.now();
+  }
+
+  // Once there is nothing that only the memory has. It may take as long as the spacing.
+  async #written(): Promise<void> {
+    if (!this.#document?.hasUnwritten) return;
+    if (this.#untilNextWrite() <= 0) this.#write();
+    else await new Promise<void>((resolve) => this.#waitingForWrite.push(resolve));
   }
 
   // Everything here happens without waiting for anything, so the storage takes it as one, and the runtime holds the
@@ -262,9 +308,12 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     if (!this.#document?.hasUnwritten) return;
     this.#store.writeDocument(this.#document.pack());
     this.#lastWrite = Date.now();
-    if (!this.#store.unsaved) this.#store.unsaved = { at: Date.now() + SAVE_EVERY_MS, failures: 0 };
+    const { saving } = this.#store;
+    if (saving.at === undefined) this.#store.saving = { ...saving, at: Date.now() + SAVE_EVERY_MS };
     this.#setAlarm();
     this.#confirm();
+    this.#showOut();
+    for (const go of this.#waitingForWrite.splice(0)) go();
   }
 
   #confirm(): void {
@@ -284,7 +333,8 @@ export abstract class DiagramRoom extends DurableObject<Env> {
   }
 
   async #saveNow(): Promise<Saved> {
-    this.#write();
+    // The storage first: were it behind Postgres when the object dies, the next save would undo this one.
+    await this.#written();
     const { diagram } = this.#store;
     if (!diagram) return { outcome: "no_diagram" };
     const life = this.#life;
@@ -301,43 +351,54 @@ export abstract class DiagramRoom extends DurableObject<Env> {
       await this.#wipe();
       return { outcome: "no_diagram" };
     }
-    if (this.#store.unsaved?.failures) this.#tellOthers(undefined, savingMessage(false));
-    if (this.#changedSinceSave) this.#store.unsaved = { at: Date.now() + SAVE_EVERY_MS, failures: 0 };
-    else if (this.#store.unsaved) this.#store.unsaved = undefined;
+    const { at, failures, isRefused, requests } = this.#store.saving;
+    const later = this.#changedSinceSave ? { at: Date.now() + SAVE_EVERY_MS } : {};
+    if (updatedAt === "refused") {
+      logger.error("room_save_refused", { diagramId: diagram.diagramId });
+      this.#store.saving = { ...later, failures: 0, isRefused: true, requests };
+      this.#setAlarm();
+      if (!isRefused) this.#tellOthers(undefined, savingMessage(DATABASE.refuses));
+      return { outcome: "refused" };
+    }
+    if (failures > 0 || isRefused) this.#tellOthers(undefined, savingMessage(DATABASE.answers));
+    if (at !== undefined || isRefused) this.#store.saving = { ...later, failures: 0, requests };
     this.#setAlarm();
     return { outcome: "saved", updatedAt };
   }
 
   #tryLater(): void {
-    const failures = (this.#store.unsaved?.failures ?? 0) + 1;
+    const { saving } = this.#store;
+    const failures = saving.failures + 1;
     const wait = Math.min(RETRY_MOST_MS, RETRY_FIRST_MS * 2 ** (failures - 1));
-    this.#store.unsaved = { at: Date.now() + wait, failures };
+    this.#store.saving = { at: Date.now() + wait, failures, requests: saving.requests };
     this.#setAlarm();
-    if (failures === 1) this.#tellOthers(undefined, savingMessage(true));
+    if (failures === 1) this.#tellOthers(undefined, savingMessage(DATABASE.doesNotAnswer));
   }
 
   #someoneLeft(socket: WebSocket): void {
     if (this.#connected().some((other) => other !== socket)) return;
+    // Without waiting for the spacing: there may be nobody left to keep the room in memory.
     this.#write();
-    const { unsaved } = this.#store;
-    if (!unsaved || unsaved.failures > 0) return;
+    const { saving } = this.#store;
+    if (saving.at === undefined || saving.failures > 0) return;
     // Through the alarm and not here: it happens even if the object dies now.
-    this.#store.unsaved = { ...unsaved, at: Date.now() };
+    this.#store.saving = { ...saving, at: Date.now() };
     this.#setAlarm();
   }
 
-  // Whoever has been in for too long. What they sent is written first, so they know it is safe.
+  // Whoever has been in for too long. With something still to write, it waits for that: they have to know it is safe.
   #showOut(): void {
+    if (this.#document?.hasUnwritten) return;
     const late = this.#connected().filter((socket) => seatOf(socket).until <= Date.now());
-    if (late.length === 0) return;
-    this.#write();
     for (const socket of late) bye(socket, CLOSE.stayOver);
   }
 
   #setAlarm(): void {
-    const moments = this.#connected().map((socket) => seatOf(socket).until);
-    const { unsaved } = this.#store;
-    if (unsaved) moments.push(unsaved.at);
+    // Whoever should have left already is waiting for the next write, and not for an alarm.
+    const soonest = Date.now() + WRITE_SPACING_MS;
+    const moments = this.#connected().map((socket) => Math.max(soonest, seatOf(socket).until));
+    const { at } = this.#store.saving;
+    if (at !== undefined) moments.push(at);
     if (moments.length > 0) this.#store.wakeBy(Math.min(...moments));
   }
 
@@ -348,6 +409,7 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     this.#document = undefined;
     for (const socket of this.#connected()) bye(socket, CLOSE.diagramDeleted);
     await this.#store.wipe();
+    for (const go of this.#waitingForWrite.splice(0)) go();
   }
 
   #tellOthers(sender: WebSocket | undefined, message: Uint8Array): void {
@@ -364,6 +426,8 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     return true;
   }
 }
+
+type Opened = "open" | "unreadable" | "no_diagram" | "unavailable";
 
 const seatOf = (socket: WebSocket) => socket.deserializeAttachment() as Seat;
 const sit = (socket: WebSocket, seat: Seat) => {

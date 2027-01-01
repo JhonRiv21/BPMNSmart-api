@@ -51,6 +51,8 @@ export function createApp({ webOrigins, identify, publicRoutes, logger }: AppOpt
     origin: webOrigins,
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowHeaders: ["Authorization", "Content-Type"],
+    // Without this, a page cannot read how long it has to wait.
+    exposeHeaders: ["Retry-After"],
     // How long the browser may skip asking again; two hours is the most Chrome accepts.
     maxAge: 7200,
   });

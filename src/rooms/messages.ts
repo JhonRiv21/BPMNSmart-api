@@ -75,4 +75,7 @@ export const updateMessage = (update: Uint8Array) => withBytes(update, SYNC, UPD
 export const queryAwarenessMessage = () => toUint8Array(message(QUERY_AWARENESS));
 export const storedMessage = (changes: number) => toUint8Array(message(STORED, changes));
 export const sizeMessage = (bytes: number, most: number) => toUint8Array(message(SIZE, bytes, most));
-export const savingMessage = (isFailing: boolean) => toUint8Array(message(SAVING, isFailing ? 1 : 0));
+// Whether what is safe in the room is getting to the database.
+export const DATABASE = { answers: 0, doesNotAnswer: 1, refuses: 2 } as const;
+export const savingMessage = (database: (typeof DATABASE)[keyof typeof DATABASE]) =>
+  toUint8Array(message(SAVING, database));

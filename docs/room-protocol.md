@@ -19,10 +19,10 @@ Binary, one per WebSocket message, in the format of y-websocket: a type as a var
 | 1 | both | varUint8Array, an update of `y-protocols/awareness` | Passed on to the others. The room keeps none |
 | 3 | both | nothing | Asks the others for their awareness. The room sends it to them when someone comes in |
 | 100 | room | varUint `n` | Of the changes (step 2 and updates) sent **through this connection**, the first `n` are safe |
-| 101 | room | varUint: 1 or 0 | 1: the room cannot pass the document on to the database, and keeps trying. 0: it did |
-| 102 | room | varUint `bytes`, varUint `most` | On coming in: what the document weighs, and the most it may. `bytes` is never less than the real figure and may be a little more |
+| 101 | room | varUint: 0, 1 or 2 | 1: the database does not answer, and the room keeps trying. 2: the database does not take this document; the room keeps it and tries again only after another change. 0: it is there again |
+| 102 | room | varUint `bytes`, varUint `most` | On coming in: what the document weighs, and the most it may. `bytes` is never less than the real figure, and may be more until the next whole copy. Over `most`, it is exact |
 
-On coming in the room sends 102, then its step 1 to whoever may edit, and 101 with a 1 if it is failing. The client sends its own step 1, and answers the one of the room with a step 2, which counts as a change even when it brings nothing.
+On coming in the room sends 102, then its step 1 to whoever may edit, and 101 if the database is failing. The client sends its own step 1, and answers the one of the room with a step 2, which counts as a change even when it brings nothing.
 
 **"Saved" is `n` equal to the changes sent through this connection.** It means that the room has them in its storage, where they outlive it. The count starts again with each connection: the synchronization sends whatever was left.
 
@@ -41,12 +41,14 @@ The text `ping` is answered with the text `pong`. They are the only text there i
 | 1003 | `binary_only` | It sent text other than `ping`. A mistake of the client |
 | 4001 | `message_too_big` | Over 2 MiB and 1 KiB, or over 16 KiB of awareness |
 | 4002 | `room_full` | 50 connections. Try later |
-| 4003 | `document_too_large` | The change would take the document over 2 MiB, and was not taken. Coming back with it ends the same way: first, something has to go |
+| 4003 | `document_too_large` | The change would take the document over 2 MiB, and was not taken. Coming back with it ends the same way: first, something has to go. A document that is already over the limit takes whatever makes it smaller, and nothing else |
 | 4004 | `invalid_message` | It is not of the protocol. A mistake of the client |
 | 4005 | `diagram_deleted` | Do not come back |
 | 4006 | `room_restarted` | The room lost changes it had not confirmed. Come back: the synchronization sends them again |
 | 4007 | `read_only` | It sent a change with a ticket that only lets it look |
 | 4008 | `stay_over` | An hour inside. Ask for another ticket and come back |
+| 4009 | `content_unreadable` | What is saved is not a Yjs document. Do not come back: there is nothing to draw until a `PUT` of a good document replaces it |
+| 4010 | `too_often` | More than 60 connections came into the room within a minute. Wait a minute |
 
 Any other code is the network or the platform: come back, with another ticket.
 
@@ -55,12 +57,27 @@ Any other code is the network or the platform: come back, with another ticket.
 | What | When |
 |---|---|
 | A change reaches the others | At once |
-| A change is written and confirmed | 0.3 seconds after it arrives, and never twice within 2 seconds |
+| A change is written and confirmed | 0.3 seconds after it arrives, and never twice within 2 seconds. Only when the last connection leaves it does not wait |
 | The document goes to Postgres | 20 seconds after the first change it does not have, and at once when the last connection leaves |
 | If Postgres does not answer | Again after 5, 10, 20… seconds, up to 5 minutes |
 
 `GET`, `PUT` and `DELETE` of a diagram's content go through its room too, with somebody in it or not. What `PUT` brings is one more change, which the connections receive.
 
-## Known limit
+What a `PUT` may answer, besides 200:
+
+| Answer | Meaning |
+|---|---|
+| 413 `content_too_large` | Nothing changed |
+| 422 `content_refused` | The room took it, and the database does not take the document. Insisting is of no use |
+| 429 `too_many_requests` | More than 12 within a minute through this diagram. Nothing changed. `Retry-After` has the seconds |
+| 503 `service_unavailable` | The room **may have taken it**, and will pass it on. Sending it again is safe: what is already there is not joined twice |
+
+It may take up to 2 seconds, for the spacing of the writes. A `GET` of something that is not a Yjs document answers 409 `content_unreadable`.
+
+## Known limits
+
+**Awareness is not checked.** Anyone in the room, also with a ticket to look, can publish the state of another client or take it away: names and cursors are not proof of who is there. It does not touch the document. Block B06, which brings the cursors, has to tie each connection to its client.
+
+**Whoever never sends anything may see the close some 10 seconds late.** It happens locally, in the runtime and without our code. A client that sends its step 1 on coming in, as it should, sees it at once.
 
 The ticket travels in a header that Cloudflare does not hide from its logs. The log it writes for each request is off for that reason (`wrangler.jsonc`). Whoever can follow the live log of the account could still see one, which is good for one use and 60 seconds.

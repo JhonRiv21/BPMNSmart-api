@@ -150,6 +150,49 @@ describe("rooms over real connections", () => {
     await expect.poll(async () => Object.keys((await inDatabase(id)) ?? {}).sort(), SOON).toEqual(keys);
   });
 
+  it("a content from before that is not a document has a code of its own, and a good one replaces it", async () => {
+    const { id } = await create();
+    await query(`insert into bpmnsmart.diagram_contents values ('${id}', '\\x89504e470d0a1a0a0001020304')`);
+    const path = `/diagrams/${id}/content`;
+    const response = await api("GET", path);
+    expect([response.status, await response.json()]).toEqual([409, { error: "content_unreadable" }]);
+    expect(await (await enterRoom(worker.url, api, id)).closed).toBe(4009);
+    expect((await api("PUT", path, new Uint8Array([9, 9, 9]))).status).toBe(400);
+    expect((await api("PUT", path, documentWith({ task: "new" }))).status).toBe(200);
+    expect([await live(id), await inDatabase(id)]).toEqual([{ task: "new" }, { task: "new" }]);
+  });
+
+  it("what the table refuses is said with a code of its own, and not as an outage", async () => {
+    const { id } = await create();
+    const ana = await open(id);
+    await query(`alter table bpmnsmart.diagram_contents add constraint for_this_test check (diagram_id <> '${id}')`);
+    const path = `/diagrams/${id}/content`;
+    try {
+      const response = await api("PUT", path, documentWith({ task: "x" }));
+      expect([response.status, await response.json()]).toEqual([422, { error: "content_refused" }]);
+      await expect.poll(() => ana.numbers(101)).toEqual([[2]]);
+    } finally {
+      await query("alter table bpmnsmart.diagram_contents drop constraint for_this_test");
+    }
+    expect((await api("PUT", path, documentWith({ gateway: "y" }))).status).toBe(200);
+    await expect.poll(() => ana.numbers(101)).toEqual([[2], [0]]);
+    expect(await inDatabase(id)).toEqual({ task: "x", gateway: "y" });
+    ana.socket.close();
+  });
+
+  it("saving too often through the API answers 429, and how long to wait", async () => {
+    const { id } = await create();
+    const codes: number[] = [];
+    let last: Response | undefined;
+    for (let i = 0; i < 13; i += 1) {
+      last = await api("PUT", `/diagrams/${id}/content`, documentWith({ task: "x" }));
+      codes.push(last.status);
+    }
+    expect(codes).toEqual([...Array.from({ length: 12 }, () => 200), 429]);
+    expect(await last?.json()).toEqual({ error: "too_many_requests" });
+    expect(Number(last?.headers.get("retry-after"))).toBeGreaterThan(0);
+  }, 60_000);
+
   it("[H22-10] deleting closes the room and leaves nothing in it nor in the database", async () => {
     const { id } = await create();
     const [ana, ben] = [await open(id), await open(id)];
