@@ -50,6 +50,8 @@ export function createJwksVerifier({ issuer, audience, fetch: call = (...args) =
           audience,
           requiredClaims: ["exp", "sub"],
         });
+        // Nobody could ever come back to what an anonymous session saves.
+        if (payload["is_anonymous"]) return { cause: "anonymous" };
         // The library takes it for text and does not look: a list with an id inside would pass the expression alone.
         return typeof payload.sub === "string" && UUID.test(payload.sub)
           ? { userId: payload.sub }

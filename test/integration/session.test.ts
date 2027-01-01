@@ -94,6 +94,7 @@ describe("with an issuer whose key we hold", () => {
       anotherKey: await sign({}, await generateKeyPair("ES256")),
       anotherIssuer: await sign({ iss: "https://other.invalid" }),
       anotherAudience: await sign({ aud: "anon" }),
+      anonymous: await sign({ is_anonymous: true }),
       notAToken: "hello",
     };
     expect(PRIVATE_ROUTES.map((r) => r.path)).toContain("/me");

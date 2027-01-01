@@ -38,6 +38,10 @@ describe("a token", () => {
     expect(fetch).toHaveBeenCalledWith(`${ISSUER}/.well-known/jwks.json`, expect.anything());
   });
 
+  it("of someone with an account is taken, as Supabase writes it", async () => {
+    expect(await setup().verifier.verify(await token({ is_anonymous: false }))).toEqual({ userId: PERSON });
+  });
+
   it.each<[string, () => Promise<string> | string, string]>([
     ["expired", () => token({ exp: Date.now() / 1000 - 1 }), "ERR_JWT_EXPIRED"],
     ["that never expires", () => token({ exp: undefined }), "ERR_JWT_CLAIM_VALIDATION_FAILED"],
@@ -48,6 +52,7 @@ describe("a token", () => {
     ["whose person is a list with an id", () => token({ sub: [PERSON] }), "sub_not_uuid"],
     ["whose person is an object", () => token({ sub: { toString: 1 } }), "sub_not_uuid"],
     ["whose person is a number", () => token({ sub: 7 }), "sub_not_uuid"],
+    ["of an anonymous session", () => token({ is_anonymous: true }), "anonymous"],
     ["signed with another key", () => token({}, { key: foreign }), "ERR_JWS_SIGNATURE_VERIFICATION_FAILED"],
     ["signed with a key nobody knows", () => token({}, { kid: "x" }), "ERR_JWKS_NO_MATCHING_KEY"],
     [
