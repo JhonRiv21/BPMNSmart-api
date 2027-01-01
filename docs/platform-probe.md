@@ -1,6 +1,6 @@
 # Platform probe
 
-What `npm run platform:probe` measured on Cloudflare (free plan) against a hosted Supabase project, on 2027-01-01. Generated: run it again instead of editing it. What was decided with it is in `docs/decisions.md`.
+What `npm run platform:probe` measured on Cloudflare (free plan) against a hosted Supabase project, on 2027-01-01. Generated: run it again instead of editing it. What was seen by hand, and what is concluded from it, is in `docs/platform-notes.md`; what was decided, in `docs/decisions.md`.
 
 Each cell is the median and the worst; for the CPU, with how many requests it comes from, because the log does not bring them all. "Database" is the time the Worker waited for the query, connection included. "CPU" is what Cloudflare reported for the request (314 of 419 came in its log); the free plan allows 10 ms. Saving and reading send the bytes to the database and back without storing them.
 
@@ -40,8 +40,6 @@ Every Hyperdrive configuration was limited to 10 connections to its origin.
 ## How long the connections take to go
 
 Connections of our user that Postgres counted, 16 before starting.
-
-> Written by hand, and only this note. This run began while 15 connections of an earlier one were still there, so "before starting" is too high and the first line below means nothing. Looking every 30 seconds, the 15 of that earlier run (session pooler) went some 20 minutes after their configuration was deleted. The ones of the direct connection were still there after 15 minutes and had gone when it was looked at again, some minutes later. In the end none was left. The script now waits before it starts.
 
 - Hyperdrive → session pooler: 11 open while in use, 11 just after deleting it, back to 11 in 1 s.
 - Hyperdrive → direct connection: 21 open while in use, 21 just after deleting it, still 21 after 15 minutes.

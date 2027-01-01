@@ -28,4 +28,11 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - Measured locally, saving or reading 2 MiB takes some 70 to 85 ms of CPU, and the free plan gives 10. To be measured on Cloudflare before deciding anything.
 - Next: run the probe, write the production route in `docs/decisions.md`, audit.
 - The probe ran on Cloudflare: the production route is proposed in D26 and the CPU of large diagrams is open in D27. Nothing was left behind.
-- The findings of the audit are fixed. Next: the owner decides D24, D26 and D27.
+- The findings of the audit are fixed.
+
+## B01 · Leftovers of the final verification (2026-12-31)
+
+- D24, D26 and D27 are decided. Anonymous sessions are refused, titles are one line with something visible, and the contract no longer counts a title in a way the API does not.
+- The probe only says that something is gone after asking Cloudflare. What wrangler prints is checked with the real one against a Cloudflare made up by the test.
+- Not tried: `verify-full` with the certificate of the project, and the API itself on Cloudflare.
+- Next: B02.
