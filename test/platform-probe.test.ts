@@ -18,15 +18,14 @@ const evaluate = (code: string, env: object = {}) => {
     repo.remove();
   }
 };
-const READ = "const t = p.readPlatform({ SUPABASE_POOLER_URL: process.env.U, SUPABASE_SECRET_KEY: process.env.K });";
+const READ = "const t = p.readPlatform({ SUPABASE_POOLER_URL: process.env.U });";
 
 describe("what the platform probe is given", () => {
-  it("one address is enough for the three routes", () => {
-    const { out } = evaluate(`${READ} console.log(JSON.stringify(t));`, { U: pooler(), K: "the-key" });
+  it("one address is enough for both routes", () => {
+    const { out } = evaluate(`${READ} console.log(JSON.stringify(t));`, { U: pooler() });
     const target = JSON.parse(out) as Record<string, string>;
     expect(new URL(target["sessionUrl"] ?? "").port).toBe("5432");
     expect(new URL(target["transactionUrl"] ?? "").port).toBe("6543");
-    expect(target).toMatchObject({ dataApiUrl: "https://abcdefghij.supabase.co", secretKey: "the-key" });
   });
 
   it.each([
@@ -45,11 +44,11 @@ describe("what the platform probe is given", () => {
 it("nothing it was given comes out of it", () => {
   const code = `${READ}
     const s = p.secretsOf(t, ["run-secret"]);
-    console.log(p.redact([t.sessionUrl, t.transactionUrl, t.dataApiUrl, t.secretKey, "pass p@ss-hunter2",
+    console.log(p.redact([t.sessionUrl, t.transactionUrl, "https://abcdefghij.supabase.co", "pass p@ss-hunter2",
       "user postgres.abcdefghij at aws-0-nowhere.pooler.supabase.com", "run-secret"].join("\\n"), s));`;
-  const { out } = evaluate(code, { U: pooler(), K: "the-key" });
-  expect(out.split("\n").length).toBeGreaterThan(6);
-  expect(out).not.toMatch(/hunter2|abcdefghij|nowhere|the-key|run-secret/);
+  const { out } = evaluate(code, { U: pooler() });
+  expect(out.split("\n").length).toBeGreaterThan(5);
+  expect(out).not.toMatch(/hunter2|abcdefghij|nowhere|run-secret/);
 });
 
 it("the report tells the calls that failed, and why", () => {

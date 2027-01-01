@@ -3,7 +3,7 @@
 export const PROBE = "bpmnsmart-api-probe";
 const POOLER_HOST = /\.pooler\.supabase\.com$/;
 
-// From the one address the owner pastes: the two modes of the pooler and the address of the Data API. It says what is
+// From the one address the owner pastes: the two modes of the pooler. It says what is
 // wrong without repeating any of it.
 export function readPlatform(variables) {
   const given = variables.SUPABASE_POOLER_URL?.trim();
@@ -25,22 +25,24 @@ export function readPlatform(variables) {
   return {
     sessionUrl: onPort("5432"),
     transactionUrl: onPort("6543"),
-    dataApiUrl: `https://${ref}.supabase.co`,
-    secretKey: variables.SUPABASE_SECRET_KEY?.trim() || undefined,
   };
 }
 
 // Everything that must not reach a screen, a log or the report: the addresses whole and in parts, as they are and
 // decoded.
-export function secretsOf({ sessionUrl, transactionUrl, dataApiUrl, secretKey }, others = []) {
+export function secretsOf({ sessionUrl, transactionUrl }, others = []) {
   const parts = [sessionUrl, transactionUrl].flatMap((address) => {
     const url = new URL(address);
-    return [address, url.password, decodeURIComponent(url.password), url.username, url.hostname];
+    return [
+      address,
+      url.password,
+      decodeURIComponent(url.password),
+      url.username,
+      url.username.split(".")[1],
+      url.hostname,
+    ];
   });
-  const ref = new URL(dataApiUrl).hostname.split(".")[0];
-  return [...new Set([...parts, dataApiUrl, ref, secretKey, ...others].filter(Boolean))].sort(
-    (a, b) => b.length - a.length,
-  );
+  return [...new Set([...parts, ...others].filter(Boolean))].sort((a, b) => b.length - a.length);
 }
 
 export const redact = (text, secrets) => secrets.reduce((clean, secret) => clean.replaceAll(secret, "[hidden]"), text);

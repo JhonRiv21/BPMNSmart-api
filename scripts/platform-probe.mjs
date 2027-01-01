@@ -9,7 +9,6 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import postgres from "postgres";
 import { eventReader, lineOf, PROBE, readPlatform, redact, secretsOf } from "./lib/platform.mjs";
 import { addresses, DEV, freePort } from "./lib/stack.mjs";
 import { seconds } from "./lib/steps.mjs";
@@ -49,17 +48,8 @@ hidden = local ? [] : secretsOf(target, [secret]);
 const account = local ? "" : (parseEnv(readFileSync(".env.platform", "utf8")).CLOUDFLARE_ACCOUNT_ID?.trim() ?? "");
 
 function localTarget() {
-  const { databaseUrl, supabaseUrl } = addresses(DEV);
-  const status = execFileSync(
-    "node_modules/.bin/supabase",
-    ["status", "-o", "env", "--workdir", path.resolve(DEV.workdir)],
-    {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  );
-  const secretKey = /^SECRET_KEY="?([^"\n]+)"?$/m.exec(status)?.[1];
-  return { sessionUrl: databaseUrl, transactionUrl: databaseUrl, dataApiUrl: supabaseUrl, secretKey };
+  const { databaseUrl } = addresses(DEV);
+  return { sessionUrl: databaseUrl, transactionUrl: databaseUrl };
 }
 
 const environment = {
@@ -89,33 +79,7 @@ const firstError = (text) =>
     .find((line) => /error|✘/i.test(line))
     ?.slice(0, 300) ?? "no reason given";
 
-// The functions the HTTP route needs, because the Data API runs no free SQL. Only the secret key may call them.
-const FUNCTIONS = [
-  ["bpmnsmart_probe_ping()", "int", "select 1"],
-  ["bpmnsmart_probe_save(content bytea)", "int", "select octet_length(content)"],
-  ["bpmnsmart_probe_read(size int)", "bytea", "select decode(repeat('ab', size), 'hex')"],
-];
-const SIGNATURES = ["bpmnsmart_probe_ping()", "bpmnsmart_probe_save(bytea)", "bpmnsmart_probe_read(int)"];
-async function onDatabase(statements) {
-  // Supabase signs its certificate itself: from here it is encrypted and not verified.
-  const sql = postgres(target.sessionUrl, {
-    max: 1,
-    connect_timeout: 15,
-    onnotice: () => undefined,
-    ...(local ? {} : { ssl: { rejectUnauthorized: false } }),
-  });
-  try {
-    for (const statement of statements) await sql.unsafe(statement);
-    return true;
-  } catch (error) {
-    say(`ERROR database: ${error.code ?? error.constructor.name}`);
-    return false;
-  } finally {
-    await sql.end({ timeout: 2 });
-  }
-}
-
-const created = { functions: false, hyperdrive: undefined, worker: false };
+const created = { hyperdrive: undefined, worker: false };
 const children = [];
 const leftovers = [];
 let cleaned = false;
@@ -129,8 +93,6 @@ async function cleanUp() {
     leftovers.push(`the Worker ${PROBE} (npx wrangler delete ${PROBE})`);
   if (created.hyperdrive && !wrangler("hyperdrive", "delete", created.hyperdrive, "-c", CONFIG).ok)
     leftovers.push(`the Hyperdrive configuration ${PROBE} (npx wrangler hyperdrive list, and delete it by its id)`);
-  if (created.functions && !(await onDatabase(SIGNATURES.map((s) => `drop function if exists public.${s}`))))
-    leftovers.push("the functions public.bpmnsmart_probe_* of the database");
   say(leftovers.length === 0 ? "ok    everything created was deleted" : `ERROR still there: ${leftovers.join("; ")}`);
 }
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => void cleanUp().then(() => process.exit(1)));
@@ -153,7 +115,6 @@ const values = {
   PROBE_SECRET: secret,
   JWKS: JSON.stringify({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "probe", alg: "ES256" }] }),
   POOLER_URL: target.transactionUrl,
-  ...(target.secretKey ? { DATA_API_URL: target.dataApiUrl, DATA_API_KEY: target.secretKey } : {}),
 };
 const config = {
   name: PROBE,
@@ -329,27 +290,10 @@ const { WebSocket: WebSocketWithHeaders } = await import("ws");
 const ROUTES = [
   ["hyperdrive", "(a) Hyperdrive → session pooler"],
   ["pooler", "(b) TCP → transaction pooler, `prepare: false`"],
-  ["data-api", "(c) Data API over HTTP, secret key"],
 ];
 let finished = false;
 let room = "";
 try {
-  if (target.secretKey) {
-    created.functions = true;
-    const ready = await onDatabase([
-      ...FUNCTIONS.map(
-        ([head, type, body]) =>
-          `create or replace function public.${head} returns ${type} language sql as $$ ${body} $$`,
-      ),
-      ...SIGNATURES.flatMap((s) => [
-        `revoke execute on function public.${s} from public, anon, authenticated`,
-        `grant execute on function public.${s} to service_role`,
-      ]),
-      "notify pgrst, 'reload schema'",
-    ]);
-    if (!ready) say("ERROR the HTTP route will fail: its functions could not be created");
-  } else say("note  without SUPABASE_SECRET_KEY the HTTP route is not tried");
-
   base = local ? await startLocally() : await deploy();
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if ((await call("nothing")).status === 200) break;
@@ -363,7 +307,6 @@ try {
   await measure("Nothing: the cost of answering", "nothing");
   await measure("Checking a session", "session");
   for (const [route, label] of ROUTES) {
-    if (route === "data-api" && !target.secretKey) continue;
     await measure(`${label}: first query`, `${route}/ping`, { times: 1 });
     const works = await measure(`${label}: next ones`, `${route}/ping`);
     await measure(`${label}: 20 at once`, `${route}/ping`, { times: 20, atOnce: true });
@@ -409,7 +352,7 @@ ${room}
 
 ## What was left behind
 
-${leftovers.length === 0 ? "Nothing: the Worker, the Hyperdrive configuration and the functions were deleted." : leftovers.join("\n")}
+${leftovers.length === 0 ? "Nothing: the Worker and the Hyperdrive configuration were deleted, and nothing was written to the database." : leftovers.join("\n")}
 `;
   writeFileSync("docs/platform-probe.md", redact(report, hidden));
 }

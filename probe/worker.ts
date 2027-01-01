@@ -11,8 +11,6 @@ interface Env {
   ROOMS: DurableObjectNamespace<ProbeRoom>;
   HYPERDRIVE?: Hyperdrive;
   POOLER_URL?: string;
-  DATA_API_URL?: string;
-  DATA_API_KEY?: string;
   PROBE_SECRET: string;
   JWKS: string;
 }
@@ -49,33 +47,11 @@ const overPostgres = (database: Database): Route => ({
   },
 });
 
-const hex = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("hex");
-
-const overDataApi = (url: string, key: string): Route => {
-  const call = async (name: string, body: object): Promise<unknown> => {
-    const response = await fetch(`${url}/rest/v1/rpc/${name}`, {
-      method: "POST",
-      headers: { apikey: key, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) throw Object.assign(new Error("Data API"), { code: `HTTP_${response.status}` });
-    return response.json();
-  };
-  return {
-    ping: () => call("bpmnsmart_probe_ping", {}),
-    save: (content) => call("bpmnsmart_probe_save", { content: `\\x${hex(content)}` }),
-    read: async (size) =>
-      new Uint8Array(Buffer.from(String(await call("bpmnsmart_probe_read", { size })).slice(2), "hex")),
-  };
-};
-
 function routeOf(name: string, env: Env): Route | undefined {
   if (name === "hyperdrive" && env.HYPERDRIVE)
     return overPostgres(createPostgresDatabase({ url: env.HYPERDRIVE.connectionString, preparedStatements: true }));
   if (name === "pooler" && env.POOLER_URL)
     return overPostgres(createPostgresDatabase({ url: env.POOLER_URL, preparedStatements: false }));
-  if (name === "data-api" && env.DATA_API_URL && env.DATA_API_KEY)
-    return overDataApi(env.DATA_API_URL, env.DATA_API_KEY);
   return undefined;
 }
 
