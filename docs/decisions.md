@@ -47,3 +47,7 @@ Numbered, never renumbered. One that changes gets a new entry that names the old
 **D22. `owner_id` is the `sub` of the session and references no table.** (2026-12-31) Pointing at `auth.users` would tie our tables to the inside of Supabase. The price: deleting an account there does not delete its diagrams, which has to be done when deleting an account becomes a story.
 
 **D23. Creating a diagram is a transaction that holds a lock per user.** (2026-12-31) Without it, two creations at once count 199 and both go in. It is the only operation that takes more than one statement.
+
+**D24. Proposed, not decided: sessions without an account are refused by the API.** (2026-12-31) Supabase can give anonymous sessions, whose token is as good as any other and says `is_anonymous: true`. Today the API would take one as one more user, with its 200 diagrams, and nobody could ever come back to them. They are off in a new project and have to stay off in the real one. The proposal is to refuse them in the API as well, in one line of the verifier: a switch in a dashboard can be flipped without anyone here noticing. To start without an account, a person already has the draft in their browser.
+
+**D25. A title is stored in NFC and counted in code points.** (2026-12-31) It is how Postgres counts, so both sides agree. An emoji made of several counts as several: telling them apart needs tables that change every year. It has to show something and cannot change the direction of the text around it, because share links will put it before other people.
