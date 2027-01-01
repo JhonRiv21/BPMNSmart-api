@@ -52,13 +52,20 @@ function calleeName(node) {
 }
 // What the runtime calls on its own, for sockets that are already inside.
 const ROOM_EVENTS = new Set(["webSocketMessage", "webSocketClose", "webSocketError", "alarm"]);
+// Called, and nobody looks at what it says.
+function isIgnored({ parent }) {
+  if (ts.isAwaitExpression(parent) || ts.isVoidExpression(parent) || ts.isParenthesizedExpression(parent))
+    return isIgnored(parent);
+  return ts.isExpressionStatement(parent);
+}
 // Something that can be called on a room from outside and does not check whose diagram it is.
 const isUncheckedWayIn = (node) =>
   (ts.isMethodDeclaration(node) ||
+    ts.isAccessor(node) ||
     (ts.isPropertyDeclaration(node) && node.initializer && ts.isArrowFunction(node.initializer))) &&
   ts.isIdentifier(node.name) &&
   !ROOM_EVENTS.has(node.name.text) &&
-  find(node, (inner) => ["#open", "#isOf"].includes(calleeName(inner))).length === 0;
+  find(node, (inner) => ["#open", "#isOf"].includes(calleeName(inner)) && !isIgnored(inner)).length === 0;
 const isLoggerCall = (node) =>
   ts.isCallExpression(node) &&
   ts.isPropertyAccessExpression(node.expression) &&
@@ -290,6 +297,14 @@ const RULES = [
       {
         path: "src/rooms/diagram-room.ts",
         text: "class DiagramRoom { async peek(diagram) { return this.#doc().encode(); } }",
+      },
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { async peek(diagram) { await this.#open(diagram); return this.#doc().encode(); } }",
+      },
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { get everything() { return this.#doc().encode(); } }",
       },
     ],
     good: [
