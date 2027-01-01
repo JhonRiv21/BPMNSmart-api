@@ -45,6 +45,9 @@ describe("a token", () => {
     ["for another audience", () => token({ aud: "anon" }), "ERR_JWT_CLAIM_VALIDATION_FAILED"],
     ["without a person", () => token({ sub: undefined }), "ERR_JWT_CLAIM_VALIDATION_FAILED"],
     ["whose person is not an id", () => token({ sub: "admin" }), "sub_not_uuid"],
+    ["whose person is a list with an id", () => token({ sub: [PERSON] }), "sub_not_uuid"],
+    ["whose person is an object", () => token({ sub: { toString: 1 } }), "sub_not_uuid"],
+    ["whose person is a number", () => token({ sub: 7 }), "sub_not_uuid"],
     ["signed with another key", () => token({}, { key: foreign }), "ERR_JWS_SIGNATURE_VERIFICATION_FAILED"],
     ["signed with a key nobody knows", () => token({}, { kid: "x" }), "ERR_JWKS_NO_MATCHING_KEY"],
     [

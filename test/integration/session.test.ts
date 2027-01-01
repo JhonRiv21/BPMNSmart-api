@@ -97,15 +97,24 @@ describe("with an issuer whose key we hold", () => {
       notAToken: "hello",
     };
     expect(PRIVATE_ROUTES.map((r) => r.path)).toContain("/me");
-    for (const [what, token] of Object.entries(tokens))
-      for (const { method, path, body } of PRIVATE_ROUTES) {
-        const response = await as(worker.url, token)(method, path.replace("{diagramId}", ID), body);
-        const { headers } = response;
-        expect(
-          [response.status, await response.text(), headers.get("www-authenticate")],
-          `${what} on ${method} ${path}`,
-        ).toEqual([401, '{"error":"unauthorized"}', "Bearer"]);
-      }
+    // Everything the answer carries but the time, so that the cause cannot slip out through a header either.
+    const seen = async (response: Response) => ({
+      status: response.status,
+      body: await response.text(),
+      headers: Object.fromEntries([...response.headers].filter(([name]) => name !== "date")),
+    });
+    for (const { method, path, body } of PRIVATE_ROUTES) {
+      const ask = async (token: string | undefined) =>
+        seen(await as(worker.url, token)(method, path.replace("{diagramId}", ID), body));
+      const plain = await ask(undefined);
+      expect(plain).toMatchObject({
+        status: 401,
+        body: '{"error":"unauthorized"}',
+        headers: { "www-authenticate": "Bearer", "cache-control": "no-store" },
+      });
+      for (const [what, token] of Object.entries(tokens))
+        expect(await ask(token), `${what} on ${method} ${path}`).toEqual(plain);
+    }
     // The cause is in the log, and the token is not.
     const logs = JSON.stringify(worker.server.getLogs());
     expect(logs).toContain("ERR_JWT_EXPIRED");
