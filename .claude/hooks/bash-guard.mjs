@@ -69,7 +69,8 @@ const RULES = [
     "To stop over a doubt or a blocker, write a PAUSA: line in progress/worklog.md.",
   ],
   [
-    READER + String.raw`[^|;&\n]*(?:^|[\s"'=/])\.(?:env|dev\.vars)(?!\.example\b)(?:\.[\w.-]+)?(?=$|[\s"'|;&)])`,
+    READER +
+      String.raw`[^|;&\n]*(?:^|[\s"'=/])\.(?:env(?!\.platform\.example\b)|dev\.vars)(?!\.example\b)(?:\.[\w.-]+)?(?=$|[\s"'|;&)])`,
     "Reading or copying a file of secrets.",
     "The names are in .dev.vars.example; `npm run dev:up` writes the local values.",
   ],

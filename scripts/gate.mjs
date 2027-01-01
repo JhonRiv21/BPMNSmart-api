@@ -15,6 +15,7 @@ const QUICK = [
   "scenarios",
   "types-worker",
   "types-node",
+  "types-probe",
   "openapi",
   "unit",
   "build",

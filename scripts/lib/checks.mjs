@@ -16,6 +16,7 @@ export const CHECKS = {
   scenarios: node("scripts/scenarios.mjs", "check"),
   "types-worker": { command: `${BIN}/tsc`, args: ["-p", "tsconfig.json"] },
   "types-node": { command: `${BIN}/tsc`, args: ["-p", "tsconfig.node.json"] },
+  "types-probe": { command: `${BIN}/tsc`, args: ["-p", "probe/tsconfig.json"] },
   openapi: node("scripts/openapi.mjs", "check"),
   unit: vitest(
     ...["--project", "worker", "--project", "harness"],

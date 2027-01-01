@@ -32,6 +32,7 @@ They need Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables 
 - `npm run gate`: everything. Under 10 minutes.
 - `npm run openapi:generate`: after changing a route. `npm run openapi:check` compares.
 - `npm run scenarios:sync`: after the stories change. `npm run scenarios:check` compares.
+- `npm run platform:probe`: **the owner runs it or asks for it**. It deploys a Worker of its own on Cloudflare, measures the ways to Supabase, deletes everything and leaves its report in `docs/`. With `-- --local` it rehearses against `dev:up`, without an account. Nobody but its owner opens `.env.platform`.
 - On their own: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`. `npm run format` fixes the format.
 
 Ports: API 4920, local Postgres 4930, local Supabase (Auth and Data API) 4932. To get a session locally, sign up with an email and a password at `/auth/v1/signup` with the publishable key that `dev:up` prints. The tests take free ones on each run, so two copies of the repo can run the gate at once. The web uses 4910 and 4911.
@@ -44,6 +45,7 @@ src/api.ts             mounts the modules on those dependencies; also used to bu
 src/platform/          cross-cutting, no business logic: config, db, http, logger
 src/modules/<m>/       domain · application · ports · infrastructure · http + <m>.module.ts
 src/rooms/             the Durable Object and its route
+probe/                 the throwaway Worker of `platform:probe`
 supabase/migrations/   SQL, one file per change, never edited once merged
 test/                  harness: boundaries, rules, guards, gate; test/git-hooks; test/integration
 ```

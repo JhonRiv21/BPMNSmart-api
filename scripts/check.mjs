@@ -5,7 +5,7 @@ import { report, run, seconds } from "./lib/steps.mjs";
 
 const GROUPS = {
   lint: ["format", "eslint", "boundaries", "findings", "secrets"],
-  typecheck: ["types-worker", "types-node"],
+  typecheck: ["types-worker", "types-node", "types-probe"],
   test: ["unit"],
   build: ["build"],
   format: ["format-write"],

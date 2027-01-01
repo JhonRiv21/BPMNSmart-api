@@ -13,7 +13,7 @@ import path from "node:path";
 const IMAGE =
   "trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452";
 const FLAGS = ["--no-verification", "--no-update", "--fail", "--fail-on-scan-errors", "--json"];
-const ENV_FILE = /(^|\/)\.(?:env|dev\.vars)(?!\.example$)(\.|$)/;
+const ENV_FILE = /(^|\/)\.(?:env|dev\.vars)(?!(?:\.platform)?\.example$)(\.|$)/;
 const WITH_VALUE = ["Raw", "RawV2", "SecretParts", "StructuredData", "ExtraData", "Redacted"];
 
 // Keys of Supabase, which TruffleHog does not know: the secret one, and the old one, a JWT for the role that skips row

@@ -20,3 +20,10 @@ Short. What was done, what did not work, what is next. Newest at the end.
 
 - Each copy of the repo can have its own local stack, and `--wipe` only deletes what the copy created. The 405 is tested on the real API; 405, 500 and the close 1009 are in the contract.
 - Next: B01, once B00 is on `main`.
+
+## B01 · Session and diagrams (2026-12-31)
+
+- H19-05, H19-06 and the scenarios of H20 that belong to the API are built, with a local Supabase that has Auth.
+- The platform probe is written and rehearsed locally. It has not run on Cloudflare: it needs `.env.platform` and `wrangler login`, which are the owner's.
+- Measured locally, saving or reading 2 MiB takes some 70 to 85 ms of CPU, and the free plan gives 10. To be measured on Cloudflare before deciding anything.
+- Next: run the probe, write the production route in `docs/decisions.md`, audit.

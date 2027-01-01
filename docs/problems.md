@@ -18,6 +18,7 @@ What got in the way, so nobody trips on it twice.
 - **The runtime removes the `Upgrade` header from an answer**, so our 426 cannot carry it.
 - **A WebSocket message above 32 MiB is closed by the runtime with 1009**, about 10 seconds later, before the room sees it.
 - **npm cannot say what to do about a wrong Node.** With `engine-strict` its error only lists versions, and `ignore-scripts` leaves no place for ours. So `npm ci` warns and goes on, and `scripts/lib/node-version.mjs` stops every command with the way out.
+- **Cloudflare hides from its log whatever looks like a long identifier in an address**, a UUID included. The platform probe numbers its requests `c1`, `c2`…
 - **`CONNECT` gets a 500 in plain text from the runtime**, before the Worker. It carries no detail.
 - **`postgres` is not a superuser in the Supabase image.** To change a setting of the server, a test uses `supabase_admin` inside its own container.
 

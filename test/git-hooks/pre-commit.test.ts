@@ -13,11 +13,14 @@ describe("pre-commit", () => {
   });
   afterAll(() => repo.remove());
 
-  it.each([".env", ".dev.vars", ".dev.vars.production"])("stops %s even when it is forced in", (file) => {
-    const { status, all } = commit({ [file]: "A=1\n" });
-    expect(status).not.toBe(0);
-    expect(all).toContain(`${file} is an environment file`);
-  });
+  it.each([".env", ".dev.vars", ".dev.vars.production", ".env.platform"])(
+    "stops %s even when it is forced in",
+    (file) => {
+      const { status, all } = commit({ [file]: "A=1\n" });
+      expect(status).not.toBe(0);
+      expect(all).toContain(`${file} is an environment file`);
+    },
+  );
 
   it("stops a known mistake", () => {
     const { status, all } = commit({ "src/rooms/x.ts": 'console.log("x");\n' });
@@ -41,7 +44,11 @@ describe("pre-commit", () => {
   });
 
   it("formats what it lets through", () => {
-    const { status, all } = commit({ "ugly.ts": "export const   a = {b:1,c:'two'}\n", ".dev.vars.example": 'A="x"\n' });
+    const { status, all } = commit({
+      "ugly.ts": "export const   a = {b:1,c:'two'}\n",
+      ".dev.vars.example": 'A="x"\n',
+      ".env.platform.example": 'A=""\n',
+    });
     expect(status, all).toBe(0);
     expect(git(repo.dir, "show", "HEAD:ugly.ts").out).toBe('export const a = { b: 1, c: "two" };\n');
     expect(git(repo.dir, "status", "--porcelain").out).toBe("");
