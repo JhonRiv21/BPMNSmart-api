@@ -258,6 +258,54 @@ const RULES = [
     ],
   },
   {
+    id: "F-008",
+    rule: "A room is only reached through src/rooms/door.ts, which asks for a checked ticket or a diagram already found.",
+    why: "Any other way to the object would let in, or wake up, somebody nobody checked.",
+    appliesTo: (path) => isProduct(path) && path !== "src/rooms/door.ts",
+    check: (tree) =>
+      find(
+        tree,
+        (n) =>
+          (ts.isIdentifier(n) && /^(?:getByName|idFromName|idFromString|newUniqueId|getExisting)$/.test(n.text)) ||
+          (ts.isIdentifier(n) &&
+            n.text === "ROOMS" &&
+            !ts.isPropertySignature(n.parent) &&
+            !(ts.isCallExpression(n.parent.parent) && calleeName(n.parent.parent) === "createDoor")),
+      ),
+    bad: [
+      "env.ROOMS.getByName(id).fetch(request);",
+      "const rooms = env.ROOMS;",
+      "const { ROOMS } = env;",
+      "namespace.get(namespace.idFromName(id));",
+    ],
+    good: [
+      "const rooms = createDoor(env.ROOMS);",
+      "interface Env { ROOMS: DurableObjectNamespace<DiagramRoom> }",
+      { path: "src/rooms/door.ts", text: "namespace.getByName(pass.diagramId).read(diagram);" },
+    ],
+  },
+  {
+    id: "F-009",
+    rule: "The storage of a room is only touched in src/rooms/room-store.ts.",
+    why: "Each write is a row out of the 100,000 a day of the whole account. Around the batches, one busy room spends them.",
+    appliesTo: (path) => isProduct(path) && path !== "src/rooms/room-store.ts",
+    check: (tree) =>
+      find(
+        tree,
+        (n) =>
+          ts.isIdentifier(n) &&
+          n.text === "storage" &&
+          !(ts.isNewExpression(n.parent.parent) && calleeName(n.parent.parent) === "RoomStore"),
+      ),
+    bad: [
+      'this.ctx.storage.kv.put("whole", bytes);',
+      "const { storage } = this.ctx;",
+      "await ctx.storage.setAlarm(Date.now());",
+      "const kept = ctx.storage;",
+    ],
+    good: ["this.#store = new RoomStore(ctx.storage);", "this.#store.writeDocument(document.pack());"],
+  },
+  {
     id: "F-006",
     rule: "No test is committed skipped, focused, conditional or expected to fail.",
     why: "A skipped test protects nothing and still looks like one; a focused one silently switches off its neighbours.",

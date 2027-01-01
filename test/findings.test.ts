@@ -26,6 +26,8 @@ const MISTAKES: Array<[id: string, file: string, text: string]> = [
     "src/modules/diagrams/infrastructure/repo.ts",
     "export const q = sql`select id from bpmnsmart.diagrams where id = ${id}`;\n",
   ],
+  ["F-008", "src/platform/http/app.ts", "export const f = (env, id) => env.ROOMS.get(id);\n"],
+  ["F-009", "src/rooms/diagram-room.ts", 'this.ctx.storage.kv.put("whole", bytes);\n'],
   ["F-006", "src/rooms/test/room.test.ts", `it.${"skip"}("relays", () => {});\n`],
 ];
 const CORRECT: Array<[file: string, text: string]> = [
