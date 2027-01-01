@@ -50,6 +50,15 @@ function calleeName(node) {
   const callee = node.expression;
   return ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : null;
 }
+// What the runtime calls on its own, for sockets that are already inside.
+const ROOM_EVENTS = new Set(["webSocketMessage", "webSocketClose", "webSocketError", "alarm"]);
+// Something that can be called on a room from outside and does not check whose diagram it is.
+const isUncheckedWayIn = (node) =>
+  (ts.isMethodDeclaration(node) ||
+    (ts.isPropertyDeclaration(node) && node.initializer && ts.isArrowFunction(node.initializer))) &&
+  ts.isIdentifier(node.name) &&
+  !ROOM_EVENTS.has(node.name.text) &&
+  find(node, (inner) => ["#open", "#isOf"].includes(calleeName(inner))).length === 0;
 const isLoggerCall = (node) =>
   ts.isCallExpression(node) &&
   ts.isPropertyAccessExpression(node.expression) &&
@@ -259,13 +268,14 @@ const RULES = [
   },
   {
     id: "F-008",
-    rule: "A room is only reached through src/rooms/door.ts, which asks for a checked ticket or a diagram already found.",
+    rule: "A room is only reached through src/rooms/door.ts, which asks for a checked ticket or a diagram already found, and the room checks again whose it is.",
     why: "Any other way to the object would let in, or wake up, somebody nobody checked.",
     appliesTo: (path) => isProduct(path) && path !== "src/rooms/door.ts",
-    check: (tree) =>
+    check: (tree, path) =>
       find(
         tree,
         (n) =>
+          (path === "src/rooms/diagram-room.ts" && isUncheckedWayIn(n)) ||
           (ts.isIdentifier(n) && /^(?:getByName|idFromName|idFromString|newUniqueId|getExisting)$/.test(n.text)) ||
           (ts.isIdentifier(n) &&
             n.text === "ROOMS" &&
@@ -277,11 +287,19 @@ const RULES = [
       "const rooms = env.ROOMS;",
       "const { ROOMS } = env;",
       "namespace.get(namespace.idFromName(id));",
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { async peek(diagram) { return this.#doc().encode(); } }",
+      },
     ],
     good: [
       "const rooms = createDoor(env.ROOMS);",
       "interface Env { ROOMS: DurableObjectNamespace<DiagramRoom> }",
       { path: "src/rooms/door.ts", text: "namespace.getByName(pass.diagramId).read(diagram);" },
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { async read(diagram) { return this.#open(diagram); } alarm() {} #doc() {} }",
+      },
     ],
   },
   {
