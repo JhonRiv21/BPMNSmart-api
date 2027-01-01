@@ -10,9 +10,15 @@ export const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
 export const MAX_DIAGRAMS_PER_USER = 200;
 export const DEFAULT_TITLE = "Untitled diagram";
 
-// Without the spaces around it. Counted as a person counts, so an emoji is one; control characters are refused, and
-// Postgres would not even store some of them.
-export function isTitle(trimmed: string): boolean {
-  const { length } = [...trimmed];
-  return length >= 1 && length <= MAX_TITLE_LENGTH && !/[\p{Cc}\p{Cs}]/u.test(trimmed);
+// The form a title is kept in: "é" is one character, however it was typed.
+export const normalizeTitle = (title: string) => title.trim().normalize("NFC");
+
+// Refused anywhere: what Postgres cannot store, and what makes the text around it read backwards.
+const FORBIDDEN = /[\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069]/u;
+// Something that can be seen: not only spaces, fillers, marks without a width or characters no font has to know.
+const VISIBLE = /[^\p{Z}\p{Cc}\p{Cf}\p{Co}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+// For a title already normalized. It counts code points, as Postgres does: a family emoji, made of several, is several.
+export function isTitle(title: string): boolean {
+  return [...title].length <= MAX_TITLE_LENGTH && VISIBLE.test(title) && !FORBIDDEN.test(title);
 }

@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { createRouter, smallBody } from "../../../platform/http/app.ts";
+import { createRouter, jsonBody } from "../../../platform/http/app.ts";
 import { errorResponse, privateResponses, privateRoute, type ErrorBody } from "../../../platform/http/errors.ts";
 import { readBytes } from "../../../platform/http/read-bytes.ts";
 import { userOf } from "../../../platform/http/session.ts";
@@ -7,6 +7,7 @@ import { createDiagram } from "../application/create-diagram.ts";
 import {
   DEFAULT_TITLE,
   isTitle,
+  normalizeTitle,
   MAX_CONTENT_BYTES,
   MAX_DIAGRAMS_PER_USER,
   MAX_TITLE_LENGTH,
@@ -17,10 +18,13 @@ import type { DiagramRepository } from "../ports/diagram-repository.ts";
 const BINARY = "application/octet-stream";
 
 const DiagramId = z.uuid().toLowerCase();
-const Title = z.string().trim().refine(isTitle).openapi({
-  description: "Counted without the spaces around it, which are removed. No control characters",
+const TITLE_RULES = `The spaces around it are removed and it is normalized to NFC; then it has from 1 to ${MAX_TITLE_LENGTH} code points. It needs something visible, and takes no control characters, including the ones that change the direction of the text.`;
+const Title = z.string().transform(normalizeTitle).refine(isTitle).openapi({
+  type: "string",
+  description: TITLE_RULES,
   minLength: 1,
   maxLength: MAX_TITLE_LENGTH,
+  pattern: "\\S",
   example: "Purchase",
 });
 const DiagramBody = z
@@ -40,14 +44,14 @@ const create = createRoute({
   path: "/diagrams",
   summary: "Create a diagram, still without content",
   description: "Sending it again with the same `id` answers the diagram that is already there, unchanged.",
-  middleware: smallBody,
+  middleware: jsonBody,
   request: {
     body: {
       content: {
         "application/json": {
           schema: z.object({
             id: DiagramId.optional().openapi({ description: "Chosen by the client, so that it can safely try again" }),
-            title: Title.optional().openapi({ description: `"${DEFAULT_TITLE}" when it is not given` }),
+            title: Title.optional().openapi({ description: `${TITLE_RULES} "${DEFAULT_TITLE}" when it is not given.` }),
           }),
         },
       },
@@ -57,7 +61,7 @@ const create = createRoute({
     ...privateResponses(),
     200: one("It already existed with that id"),
     201: one("Created"),
-    400: errorResponse("The id or the title is not valid"),
+    400: errorResponse("The id or the title is not valid, or the body is not JSON in UTF-8"),
     404: errorResponse("That id belongs to someone else's diagram"),
     409: {
       ...errorResponse(`\`diagram_limit_reached\`: the person already has ${MAX_DIAGRAMS_PER_USER} diagrams`),
@@ -96,7 +100,7 @@ const rename = createRoute({
   method: "patch",
   path: "/diagrams/{diagramId}",
   summary: "Change the title",
-  middleware: smallBody,
+  middleware: jsonBody,
   request: {
     params,
     body: { required: true, content: { "application/json": { schema: z.object({ title: Title }) } } },
@@ -104,7 +108,7 @@ const rename = createRoute({
   responses: {
     ...privateResponses(),
     200: one("The diagram with its new title"),
-    400: errorResponse("The id or the title is not valid"),
+    400: errorResponse("The id or the title is not valid, or the body is not JSON in UTF-8"),
     404: missing,
     413: errorResponse("The body is far larger than any title"),
     415: badMediaType("application/json"),

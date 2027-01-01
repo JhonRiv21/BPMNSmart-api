@@ -228,6 +228,58 @@ describe("limits", () => {
     expect(await bytesOf(await api("GET", `/diagrams/${id}/content`))).toEqual(new Uint8Array(MAX).fill(7));
   });
 
+  it("a title is kept in its composed form, and that is what is counted", async () => {
+    const { id, title } = await created({ title: "e\u0301".repeat(120) });
+    expect(title).toBe("\u00e9".repeat(120));
+    expect((await api("PATCH", `/diagrams/${id}`, { title: "e\u0301".repeat(121) })).status).toBe(400);
+  });
+
+  it.each<[string, string, number]>([
+    ["a zero-width space", "\u200b", 400],
+    ["a Hangul filler", "\u3164", 400],
+    ["an empty Braille cell", "\u2800", 400],
+    ["a private character", "\ue000", 400],
+    ["tags", "\u{e0041}\u{e0042}", 400],
+    ["several of them with spaces", "\u200b \u3164 \u2060", 400],
+    ["text that reads backwards", "\u202egnp.exe", 400],
+    ["an isolated direction", "a\u2066b", 400],
+    ["a family", "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", 200],
+    ["Arabic", "\u0634\u0631\u0627\u0621", 200],
+    ["Persian with its joiner", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", 200],
+  ])("as a title, %s", async (_what, title, status) => {
+    const { id } = await created();
+    expect((await api("PATCH", `/diagrams/${id}`, { title })).status).toBe(status);
+    expect((await api("POST", "/diagrams", { title })).status).toBe(status === 200 ? 201 : status);
+  });
+
+  it.each<[string, string, Uint8Array<ArrayBuffer>]>([
+    [
+      "bytes that are not UTF-8",
+      "application/json",
+      new Uint8Array([...Buffer.from('{"title":"'), 0xff, 0xfe, ...Buffer.from('"}')]),
+    ],
+    ["another charset", "application/json; charset=utf-16", new Uint8Array(Buffer.from('{"title":"x"}'))],
+  ])("JSON in %s is refused, and not stored changed", async (_what, type, body) => {
+    const { id } = await created({ title: "Purchase" });
+    for (const [method, path] of [
+      ["POST", "/diagrams"],
+      ["PATCH", `/diagrams/${id}`],
+    ] as const) {
+      const headers = { authorization: `Bearer ${ana.token}`, "content-type": type };
+      expect(await errorOf(await fetch(new URL(path, worker.url), { method, headers, body }))).toEqual([
+        400,
+        { error: "invalid_request" },
+      ]);
+    }
+  });
+
+  it("JSON that says it is UTF-8 is taken", async () => {
+    const headers = { authorization: `Bearer ${ana.token}`, "content-type": 'application/json; charset="UTF-8"' };
+    const response = await fetch(new URL("/diagrams", worker.url), { method: "POST", headers, body: '{"title":"ñ"}' });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ title: "ñ" });
+  });
+
   it.each<[string, number, string, string | undefined, string]>([
     ["an empty title", 400, "application/json", '{"title":"   "}', "PATCH"],
     ["a title that is not text", 400, "application/json", '{"title":7}', "PATCH"],

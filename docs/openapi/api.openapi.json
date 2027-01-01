@@ -261,9 +261,10 @@
                   },
                   "title": {
                     "type": "string",
+                    "description": "The spaces around it are removed and it is normalized to NFC; then it has from 1 to 120 code points. It needs something visible, and takes no control characters, including the ones that change the direction of the text. \"Untitled diagram\" when it is not given.",
                     "minLength": 1,
                     "maxLength": 120,
-                    "description": "\"Untitled diagram\" when it is not given",
+                    "pattern": "\\S",
                     "example": "Purchase"
                   }
                 }
@@ -293,7 +294,7 @@
             }
           },
           "400": {
-            "description": "The id or the title is not valid",
+            "description": "The id or the title is not valid, or the body is not JSON in UTF-8",
             "content": {
               "application/json": {
                 "schema": {
@@ -565,9 +566,10 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "description": "The spaces around it are removed and it is normalized to NFC; then it has from 1 to 120 code points. It needs something visible, and takes no control characters, including the ones that change the direction of the text.",
                     "minLength": 1,
                     "maxLength": 120,
-                    "description": "Counted without the spaces around it, which are removed. No control characters",
+                    "pattern": "\\S",
                     "example": "Purchase"
                   }
                 },
@@ -590,7 +592,7 @@
             }
           },
           "400": {
-            "description": "The id or the title is not valid",
+            "description": "The id or the title is not valid, or the body is not JSON in UTF-8",
             "content": {
               "application/json": {
                 "schema": {

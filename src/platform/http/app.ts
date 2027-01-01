@@ -1,5 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
+import type { MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
@@ -23,11 +24,26 @@ export const createRouter = () =>
       result.success ? undefined : c.json({ error: "invalid_request" } satisfies ErrorBody, 400),
   });
 
-// For the routes that take JSON: enough for the longest title, however it is escaped.
-export const smallBody = bodyLimit({
+// Enough for the longest title, however it is escaped.
+const smallBody = bodyLimit({
   maxSize: 8 * 1024,
   onError: (c) => c.json({ error: "content_too_large" } satisfies ErrorBody, 413),
 });
+
+// JSON is UTF-8. Read as such, anything else would be stored with its characters changed and no warning.
+const utf8Body: MiddlewareHandler = async (c, next) => {
+  const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(c.req.header("content-type") ?? "")?.[1];
+  let valid = charset === undefined || charset.toLowerCase() === "utf-8";
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(await c.req.arrayBuffer());
+  } catch {
+    valid = false;
+  }
+  return valid ? next() : c.json({ error: "invalid_request" } satisfies ErrorBody, 400);
+};
+
+// For the routes that take JSON.
+export const jsonBody: MiddlewareHandler[] = [smallBody, utf8Body];
 
 export function createApp({ webOrigins, identify, publicRoutes, logger }: AppOptions) {
   const app = createRouter();
