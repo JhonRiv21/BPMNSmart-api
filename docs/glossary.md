@@ -12,6 +12,7 @@ One English name per concept, for the code, the tables, the routes and the web. 
 | `pool`, `lane` | pool, carril | As in BPMN |
 | `room` | sala | The real-time meeting point of a diagram: whoever has it open is connected to its room |
 | `ticket` | pase | What opens a room, once and within a minute. The API gives it to whoever may open the diagram |
+| `entry` | entrada | Each time a ticket opens a room |
 | `change` | cambio | What somebody does to a document, as it travels: a Yjs update |
 | `connection` | conexión | One open WebSocket to a room. A person with two tabs has two |
 | `user` | usuario | Someone who signed in |
