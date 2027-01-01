@@ -7,8 +7,27 @@ import { PROBE } from "./platform.mjs";
 // The same for every origin, so that they compare. The pooler of a free project gives 15 connections in session mode, and
 // Hyperdrive opens some 20 unless told otherwise.
 const ORIGIN_CONNECTIONS = "10";
-const NAMED = new RegExp(`(?:^|[\\s│|])(${PROBE}-(?:session|direct|transaction))(?:[\\s│|]|$)`);
-const NOT_THERE = /\b10007\b|\b10090\b|does not exist|not found/i;
+const OURS = ["session", "direct", "transaction"].map((origin) => `${PROBE}-${origin}`);
+const NO_WORKER = /\[code: (?:10007|10090)\]/;
+const ID = /^[0-9a-f]{32}$/;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// What `wrangler hyperdrive list` prints, which has no JSON: { id, name } of each row, or null if it is not the table we
+// know. An answer that cannot be read must never pass for an empty one.
+export function configurationsIn(text) {
+  const clean = stripVTControlCharacters(text);
+  const rows = clean
+    .split("\n")
+    .filter((line) => line.startsWith("│"))
+    .map((line) => line.split("│").map((cell) => cell.trim()));
+  const [header, ...rest] = rows;
+  if (!header) return /Listing Hyperdrive configs/.test(clean) && !/[0-9a-f]{32}/.test(clean) ? [] : null;
+  const [id, name] = [header.indexOf("id"), header.indexOf("name")];
+  if (id === -1 || name === -1) return null;
+  const found = rest.map((cells) => ({ id: cells[id] ?? "", name: cells[name] ?? "" }));
+  return found.length > 0 && found.every((c) => ID.test(c.id) && c.name && !c.name.includes("…")) ? found : null;
+}
+
 // The reason wrangler gives, which takes a few lines, without the id of the account.
 export function firstError(text) {
   const lines = stripVTControlCharacters(text)
@@ -34,19 +53,35 @@ export function createDeployment({ wrangler, config, configFile, values, secrets
   const refused = {};
   const send = (...args) => (running = wrangler(...args, "-c", configFile));
 
-  // Ours, as { name, id }, or null when it could not be known.
+  // Created, and not in the list afterwards.
+  const unseen = new Set();
+
+  // Ours, or null when it could not be known.
   async function hyperdrives() {
     const { ok, text } = await send("hyperdrive", "list");
-    if (!ok) return null;
-    return text.split("\n").flatMap((line) => {
-      const name = NAMED.exec(line)?.[1];
-      return name ? [{ name, id: /\b[0-9a-f]{32}\b/.exec(line)?.[0] }] : [];
-    });
+    const found = ok ? configurationsIn(text) : null;
+    return found?.filter(({ name }) => OURS.includes(name)) ?? null;
   }
+  // true when they are gone, false when they are still there, null when it could not be checked.
   async function deleteHyperdrives(only) {
-    const wanted = async () => (await hyperdrives())?.filter(({ name }) => !only || name === `${PROBE}-${only}`);
-    for (const { id } of (await wanted()) ?? []) if (id) await send("hyperdrive", "delete", id);
-    return (await wanted())?.length === 0;
+    const isWanted = (name) => !only || name === `${PROBE}-${only}`;
+    const wanted = async () => (await hyperdrives())?.filter(({ name }) => isWanted(name));
+    for (const { id, name } of (await wanted()) ?? []) {
+      unseen.delete(name);
+      await send("hyperdrive", "delete", id);
+    }
+    const left = await wanted();
+    if (!left || [...unseen].some(isWanted)) return null;
+    return left.length === 0;
+  }
+  // Asked to Cloudflare after deleting, because the words of a failed deletion prove nothing. Same answers.
+  async function workerIsGone() {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt > 0) await pause(1000);
+      const { ok, text } = await send("deployments", "list", "--name", PROBE, "--json");
+      if (!ok) return NO_WORKER.test(text) || null;
+    }
+    return false;
   }
   const mayGoOn = () => {
     if (closing) throw new Error("interrupted");
@@ -55,8 +90,9 @@ export function createDeployment({ wrangler, config, configFile, values, secrets
   // The ones that could be created, as bindings. What fails is said, and the rest is still measured.
   async function createHyperdrives() {
     const before = await send("hyperdrive", "list");
-    if (!before.ok) {
-      say(`ERROR hyperdrive: not tried, its configurations cannot be read: ${firstError(before.text)}`);
+    if (!before.ok || !configurationsIn(before.text)) {
+      const why = before.ok ? "its list is not the table we know" : firstError(before.text);
+      say(`ERROR hyperdrive: not tried, its configurations cannot be read: ${why}`);
       return [];
     }
     mayGoOn();
@@ -68,17 +104,20 @@ export function createDeployment({ wrangler, config, configFile, values, secrets
       mayGoOn();
       const options = ["--caching-disabled", "--origin-connection-limit", ORIGIN_CONNECTIONS];
       const made = await send("hyperdrive", "create", `${PROBE}-${origin}`, "--connection-string", address, ...options);
-      if (!made.ok) {
+      if (made.ok) unseen.add(`${PROBE}-${origin}`);
+      else {
         refused[origin] = firstError(made.text);
         say(`ERROR hyperdrive ${origin}: it could not be created: ${refused[origin]}`);
       }
     }
     mayGoOn();
-    return ((await hyperdrives()) ?? []).flatMap(({ name, id }) => {
-      const origin = name.slice(PROBE.length + 1);
-      if (!id) say(`ERROR hyperdrive ${origin}: it was created and its id cannot be read`);
-      return id ? [{ binding: `HYPERDRIVE_${origin.toUpperCase()}`, id }] : [];
-    });
+    const found = (await hyperdrives()) ?? [];
+    for (const { name } of found) unseen.delete(name);
+    for (const name of unseen) say(`ERROR hyperdrive: ${name} was created and is not in the list`);
+    return found.map(({ name, id }) => ({
+      binding: `HYPERDRIVE_${name.slice(PROBE.length + 1).toUpperCase()}`,
+      id,
+    }));
   }
 
   async function deploy() {
@@ -103,7 +142,7 @@ export function createDeployment({ wrangler, config, configFile, values, secrets
   const HYPERDRIVE = `the Hyperdrive configurations ${PROBE}-* (npx wrangler hyperdrive list, and delete them by their id)`;
   const mayRemain = () => (done ? [] : [...(tried.worker ? [WORKER] : []), ...(tried.hyperdrive ? [HYPERDRIVE] : [])]);
 
-  // Asked twice, it is done once and both wait for it. What is still there is named.
+  // Asked twice, it is done once and both wait for it. What is still there, or cannot be told, is named.
   const cleanUp = () =>
     (cleaning ??= (async () => {
       closing = true;
@@ -111,11 +150,15 @@ export function createDeployment({ wrangler, config, configFile, values, secrets
       await running;
       rmSync(secretsFile, { force: true });
       const left = [];
+      const note = (gone, what) => {
+        if (gone !== true)
+          left.push(`${gone === null ? "it could not be checked that this is gone" : "still there"}: ${what}`);
+      };
       if (tried.worker) {
-        const { ok, text } = await send("delete", PROBE, "--force");
-        if (!ok && !NOT_THERE.test(text)) left.push(WORKER);
+        await send("delete", PROBE, "--force");
+        note(await workerIsGone(), WORKER);
       }
-      if (tried.hyperdrive && !(await deleteHyperdrives())) left.push(HYPERDRIVE);
+      if (tried.hyperdrive) note(await deleteHyperdrives(), HYPERDRIVE);
       done = true;
       return left;
     })());

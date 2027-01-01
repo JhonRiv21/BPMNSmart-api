@@ -17,8 +17,14 @@ export async function connectionsOf(address) {
     const rows = await sql`
       select coalesce(nullif(split_part(application_name, ' ', 1), ''), 'unnamed') as name, count(*)::int as total
       from pg_stat_activity where usename = current_user and pid <> pg_backend_pid() group by 1 order by 1`;
+    // Ours and everyone else's, out of the places an ordinary user can take.
+    const [all] = await sql`
+      select (select count(*)::int from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()) as taken,
+        current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int
+          - coalesce(current_setting('reserved_connections', true)::int, 0) as places`;
     return {
       total: rows.reduce((sum, { total }) => sum + total, 0),
+      all,
       by: rows.map((r) => `${r.name} ${r.total}`).join(", "),
     };
   } catch (error) {

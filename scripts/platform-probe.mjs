@@ -79,8 +79,9 @@ const wrangler = (...args) =>
 const children = [];
 // Only looks: to know whether something is still holding connections.
 if (process.argv.includes("--connections")) {
-  const { total, by } = await connectionsOf(target.transactionUrl);
-  say(`connections of our user: ${total ?? "?"} (${by})`);
+  const { total, by, all } = await connectionsOf(target.transactionUrl);
+  const everyone = all ? `; of everyone, ${all.taken} of ${all.places} places` : "";
+  say(`connections of our user: ${total ?? "?"} (${by})${everyone}`);
   process.exit(total === null ? 1 : 0);
 }
 
@@ -152,12 +153,21 @@ const deployment = createDeployment({
   say,
 });
 let leftovers = [];
+// One that ended on its own has no group left to stop, and that must not get in the way of the deleting.
+function endGroup(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch (error) {
+    if (error.code !== "ESRCH") say(`note  a wrangler of this run could not be stopped: ${error.code}`);
+  }
+}
 async function cleanUp() {
-  for (const child of children.splice(0)) if (child.exitCode === null) process.kill(-child.pid, "SIGTERM");
+  for (const child of children.splice(0)) endGroup(child);
   leftovers = await deployment.cleanUp();
 }
 const sayWhatIsLeft = () =>
-  say(leftovers.length === 0 ? "ok    everything created was deleted" : `ERROR still there: ${leftovers.join("; ")}`);
+  say(leftovers.length === 0 ? "ok    everything created was deleted" : `ERROR ${leftovers.join("; ")}`);
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.on(signal, () => {
     say(`ERROR interrupted by ${signal}: deleting what was created`);
@@ -181,6 +191,7 @@ async function followLog() {
     env: environment,
   });
   children.push(tail);
+  tail.on("error", (error) => say(`note  the log cannot be followed: ${error.code}`));
   const read = eventReader((event) => {
     const url = event.event?.request?.url;
     const id = url && new URL(url).searchParams.get("id");
@@ -361,7 +372,7 @@ if (finished && !local) {
   const seen = results.flatMap((r) => r.calls).filter((c) => c.cpuMs !== undefined).length;
   const report = `# Platform probe
 
-What \`npm run platform:probe\` measured on Cloudflare (free plan) against a hosted Supabase project, on ${new Date().toISOString().slice(0, 10)}. Generated: run it again instead of editing it. What was decided with it is in \`docs/decisions.md\`.
+What \`npm run platform:probe\` measured on Cloudflare (free plan) against a hosted Supabase project, on ${new Date().toISOString().slice(0, 10)}. Generated: run it again instead of editing it. What was seen by hand, and what is concluded from it, is in \`docs/platform-notes.md\`; what was decided, in \`docs/decisions.md\`.
 
 Each cell is the median and the worst; for the CPU, with how many requests it comes from, because the log does not bring them all. "Database" is the time the Worker waited for the query, connection included. "CPU" is what Cloudflare reported for the request (${seen} of ${results.flatMap((r) => r.calls).length} came in its log); the free plan allows 10 ms. Saving and reading send the bytes to the database and back without storing them.
 
