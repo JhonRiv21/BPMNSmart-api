@@ -3,6 +3,7 @@ import { createRouter, jsonBody } from "../../../platform/http/app.ts";
 import { errorResponse, privateResponses, privateRoute, type ErrorBody } from "../../../platform/http/errors.ts";
 import { readBytes } from "../../../platform/http/read-bytes.ts";
 import { userOf } from "../../../platform/http/session.ts";
+import { UnavailableError } from "../../../platform/unavailable.ts";
 import { createDiagram } from "../application/create-diagram.ts";
 import {
   DEFAULT_TITLE,
@@ -14,6 +15,7 @@ import {
   MAX_TITLE_LENGTH,
   type Diagram,
 } from "../domain/diagram.ts";
+import type { LiveContent } from "../ports/diagram-contents.ts";
 import type { DiagramRepository } from "../ports/diagram-repository.ts";
 
 const BINARY = "application/octet-stream";
@@ -120,6 +122,7 @@ const remove = createRoute({
   method: "delete",
   path: "/diagrams/{diagramId}",
   summary: "Delete a diagram and its content, for good",
+  description: "Whoever has it open is disconnected.",
   request: { params },
   responses: { ...privateResponses(), 204: { description: "Deleted" }, 400: badId, 404: missing },
 });
@@ -128,15 +131,18 @@ const saveContent = createRoute({
   ...privateRoute,
   method: "put",
   path: "/diagrams/{diagramId}/content",
-  summary: "Save the content, replacing what there was",
-  description: "The binary state of the document. The API keeps it as it comes, without reading it.",
+  summary: "Save the content, joined to what there is",
+  description:
+    "A Yjs update (version 1), such as the whole document. It is one more change: it reaches whoever has the diagram open, and nothing that was there is lost. For whoever saves without a connection to the room.",
   request: { params, body: { required: true, content: binary } },
   responses: {
     ...privateResponses(),
     200: one("Saved. `updatedAt` is the moment it was"),
-    400: errorResponse("The id of the diagram is not a UUID, or the content is empty"),
+    400: errorResponse("The id of the diagram is not a UUID, or the content is not a Yjs update"),
     404: missing,
-    413: errorResponse(`\`content_too_large\`: more than ${MAX_CONTENT_BYTES} bytes`),
+    413: errorResponse(
+      `\`content_too_large\`: more than ${MAX_CONTENT_BYTES} bytes, or the document would be. Nothing changes`,
+    ),
     415: badMediaType(BINARY),
   },
 });
@@ -145,7 +151,8 @@ const readContent = createRoute({
   ...privateRoute,
   method: "get",
   path: "/diagrams/{diagramId}/content",
-  summary: "The content as it was last saved",
+  summary: "The content as it is now",
+  description: "The whole document as a Yjs update, with what its room has not passed on to the database yet.",
   request: { params },
   responses: {
     ...privateResponses(),
@@ -164,7 +171,10 @@ const toBody = ({ id, title, createdAt, updatedAt }: Diagram) => ({
 });
 const NOT_FOUND = { error: "not_found" } satisfies ErrorBody;
 
-export const diagramRoutes = (diagrams: DiagramRepository) =>
+// An error from inside a room comes out without its class: this gives it back the one that answers 503.
+const unavailable = () => new UnavailableError("The room", "ROOM_UNAVAILABLE");
+
+export const diagramRoutes = (diagrams: DiagramRepository, live: LiveContent) =>
   createRouter()
     .openapi(create, async (c) => {
       const result = await createDiagram(diagrams, userOf(c), c.req.valid("json"));
@@ -189,22 +199,48 @@ export const diagramRoutes = (diagrams: DiagramRepository) =>
       const diagram = await diagrams.rename(userOf(c), c.req.valid("param").diagramId, title);
       return diagram ? c.json(toBody(diagram), 200) : c.json(NOT_FOUND, 404);
     })
-    .openapi(remove, async (c) =>
-      (await diagrams.remove(userOf(c), c.req.valid("param").diagramId)) ? c.body(null, 204) : c.json(NOT_FOUND, 404),
-    )
+    .openapi(remove, async (c) => {
+      const [ownerId, { diagramId }] = [userOf(c), c.req.valid("param")];
+      if (!(await diagrams.find(ownerId, diagramId))) return c.json(NOT_FOUND, 404);
+      switch ((await live.remove({ ownerId, diagramId })).outcome) {
+        case "removed":
+          return c.body(null, 204);
+        case "no_diagram":
+          return c.json(NOT_FOUND, 404);
+        case "unavailable":
+          throw unavailable();
+      }
+    })
     .openapi(saveContent, async (c) => {
       if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== BINARY)
         return c.json({ error: "unsupported_media_type" } satisfies ErrorBody, 415);
       const bytes = await readBytes(c.req.raw, MAX_CONTENT_BYTES);
       if (!bytes) return c.json({ error: "content_too_large" } satisfies ErrorBody, 413);
-      // No document is this short: saving it would only wipe the one there is.
-      if (bytes.byteLength === 0) return c.json({ error: "invalid_request" } satisfies ErrorBody, 400);
-      const diagram = await diagrams.saveContent(userOf(c), c.req.valid("param").diagramId, bytes);
-      return diagram ? c.json(toBody(diagram), 200) : c.json(NOT_FOUND, 404);
+      const [ownerId, { diagramId }] = [userOf(c), c.req.valid("param")];
+      const diagram = await diagrams.find(ownerId, diagramId);
+      if (!diagram) return c.json(NOT_FOUND, 404);
+      const saved = await live.save({ ownerId, diagramId }, bytes);
+      switch (saved.outcome) {
+        case "saved":
+          return c.json(toBody({ ...diagram, updatedAt: saved.updatedAt }), 200);
+        case "too_large":
+          return c.json({ error: "content_too_large" } satisfies ErrorBody, 413);
+        case "invalid":
+          return c.json({ error: "invalid_request" } satisfies ErrorBody, 400);
+        case "no_diagram":
+          return c.json(NOT_FOUND, 404);
+        case "unavailable":
+          throw unavailable();
+      }
     })
     .openapi(readContent, async (c) => {
-      const saved = await diagrams.readContent(userOf(c), c.req.valid("param").diagramId);
-      if (!saved) return c.json(NOT_FOUND, 404);
+      const [ownerId, { diagramId }] = [userOf(c), c.req.valid("param")];
+      if (!(await diagrams.find(ownerId, diagramId))) return c.json(NOT_FOUND, 404);
+      const saved = await live.read({ ownerId, diagramId });
+      if (saved.outcome !== "read") {
+        if (saved.outcome === "unavailable") throw unavailable();
+        return c.json(NOT_FOUND, 404);
+      }
       if (!saved.content) return c.body(null, 204);
       return c.body(new Uint8Array(saved.content), 200, {
         "Content-Type": BINARY,

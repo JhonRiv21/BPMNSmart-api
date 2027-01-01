@@ -1,48 +1,211 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startWorker } from "./stack.ts";
+import * as Y from "yjs";
+import { contentOf, decoded, documentWith, synchronize } from "../../src/rooms/test/yjs-client.ts";
+import { as, connectWith, database, enterRoom, query, signUp, startWorker, type Call } from "./stack.ts";
 
+interface Diagram {
+  id: string;
+  updatedAt: string;
+}
 let worker: Awaited<ReturnType<typeof startWorker>>;
+let api: Call;
 beforeAll(async () => {
   worker = await startWorker();
+  api = as(worker.url, (await signUp()).token);
 });
 afterAll(() => worker.server.close());
 
-const ONE = "0f6a2a86-7f0e-4a35-8a44-5e4a3f9f0001";
-const OTHER = "0f6a2a86-7f0e-4a35-8a44-5e4a3f9f0002";
-
-async function connect(diagramId: string) {
-  const url = new URL(`/rooms/${diagramId}`, worker.url);
-  url.protocol = "ws:";
-  const socket = new WebSocket(url);
-  socket.binaryType = "arraybuffer";
-  const received: string[] = [];
-  socket.addEventListener("message", (event) => {
-    received.push(Buffer.from(event.data as ArrayBuffer).toString());
-  });
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve);
-    socket.addEventListener("error", reject);
-  });
-  return { socket, received, say: (text: string) => socket.send(Buffer.from(text)) };
-}
+const json = async <T>(response: Promise<Response>) => (await (await response).json()) as T;
+const create = (body: object = {}) => json<Diagram>(api("POST", "/diagrams", body));
+const open = async (id: string, doc?: Y.Doc) => synchronize(await enterRoom(worker.url, api, id), doc);
+const live = async (id: string) => {
+  const response = await api("GET", `/diagrams/${id}/content`);
+  return response.status === 200 ? decoded(new Uint8Array(await response.arrayBuffer())) : response.status;
+};
+// What Postgres has, without asking the room.
+const inDatabase = async (id: string) => {
+  const [row] = await query<{ content: Uint8Array }>(
+    `select content from bpmnsmart.diagram_contents where diagram_id = '${id}'`,
+  );
+  return row && decoded(new Uint8Array(row.content));
+};
+const SOON = { timeout: 15_000, interval: 100 };
 
 describe("rooms over real connections", () => {
   it("[H00-05] what one sends reaches the other in its room and nobody in another room", async () => {
-    const [ana, ben, eve, flo] = [await connect(ONE), await connect(ONE), await connect(OTHER), await connect(OTHER)];
-    ana.say("change from Ana");
-    await expect.poll(() => ben.received).toEqual(["change from Ana"]);
-    // The other room works, and its own message is the only one that got to it.
-    flo.say("change from Flo");
-    await expect.poll(() => eve.received).toEqual(["change from Flo"]);
-    ben.say("change from Ben");
-    await expect.poll(() => ana.received).toEqual(["change from Ben"]);
-    expect(eve.received).toEqual(["change from Flo"]);
-    expect(flo.received).toEqual([]);
+    const [one, other] = [await create(), await create()];
+    const [ana, ben] = [await open(one.id), await open(one.id)];
+    const [eve, flo] = [await open(other.id), await open(other.id)];
+    ana.elements.set("task", "from Ana");
+    await expect.poll(() => contentOf(ben.doc)).toEqual({ task: "from Ana" });
+    flo.elements.set("task", "from Flo");
+    await expect.poll(() => contentOf(eve.doc)).toEqual({ task: "from Flo" });
+    ben.elements.set("gateway", "from Ben");
+    await expect.poll(() => contentOf(ana.doc)).toEqual({ task: "from Ana", gateway: "from Ben" });
+    expect(contentOf(eve.doc)).toEqual({ task: "from Flo" });
     for (const { socket } of [ana, ben, eve, flo]) socket.close();
   });
 
+  it("[H22-04] nobody else gets a ticket, and the answer is that there is no such diagram", async () => {
+    const { id } = await create();
+    const other = as(worker.url, (await signUp()).token);
+    const response = await other("POST", `/diagrams/${id}/room-ticket`);
+    expect([response.status, await response.json()]).toEqual([404, { error: "not_found" }]);
+  });
+
+  it("the ticket is in none of our logs", async () => {
+    const { id } = await create();
+    const { ticket } = await json<{ ticket: string }>(api("POST", `/diagrams/${id}/room-ticket`));
+    await connectWith(worker.url, id, ticket);
+    await expect(connectWith(worker.url, id, ticket)).rejects.toThrow("refused");
+    await expect(connectWith(worker.url, id, `${ticket}x`)).rejects.toThrow("refused");
+    const logs = JSON.stringify(worker.server.getLogs());
+    expect(logs).toContain("ticket_rejected");
+    expect(logs).not.toContain(ticket);
+  });
+
+  it("[H22-02] what was confirmed is there after leaving at once", async () => {
+    const { id } = await create();
+    const ana = await open(id);
+    ana.elements.set("task", "last one");
+    await ana.saved();
+    ana.socket.close();
+    const again = await open(id);
+    await expect.poll(() => contentOf(again.doc)).toEqual({ task: "last one" });
+  });
+
+  it("[H22-05] what the room confirms gets to the database, with its date, and without waiting when the last one leaves", async () => {
+    const diagram = await create();
+    const ana = await open(diagram.id);
+    ana.elements.set("task", "confirmed");
+    await ana.saved();
+    expect(await live(diagram.id)).toEqual({ task: "confirmed" });
+    expect(await inDatabase(diagram.id)).toBeUndefined();
+    const left = Date.now();
+    ana.socket.close();
+    await expect.poll(() => inDatabase(diagram.id), SOON).toEqual({ task: "confirmed" });
+    expect(Date.now() - left).toBeLessThan(5_000);
+    const { updatedAt } = await json<Diagram>(api("GET", `/diagrams/${diagram.id}`));
+    expect(Date.parse(updatedAt)).toBeGreaterThan(Date.parse(diagram.updatedAt));
+  });
+
+  it("[H22-05] with somebody still inside it gets there on its own", { timeout: 60_000 }, async () => {
+    const { id } = await create();
+    const ana = await open(id);
+    ana.elements.set("task", "still drawing");
+    await ana.saved();
+    await expect.poll(() => inDatabase(id), { timeout: 30_000, interval: 500 }).toEqual({ task: "still drawing" });
+    ana.socket.close();
+  });
+
+  it("[H22-08] the database gets one write per interval, however many the changes", async () => {
+    const { id } = await create();
+    const ana = await open(id);
+    const since = database.now();
+    database.logStatements(true);
+    try {
+      for (let i = 0; i < 200; i += 1) {
+        ana.elements.set(`e${i}`, String(i));
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      await ana.saved();
+      ana.socket.close();
+      await expect.poll(async () => Object.keys((await inDatabase(id)) ?? {}).length, SOON).toBe(200);
+      const writes = database.logsSince(since).match(/insert into bpmnsmart\.diagram_contents/g) ?? [];
+      expect(writes).toHaveLength(1);
+    } finally {
+      database.logStatements(false);
+    }
+  });
+
+  it("[H22-11] what the API saves and what the room has are one document", async () => {
+    const { id } = await create();
+    const [ana, ben] = [await open(id), await open(id)];
+    ana.elements.set("task", "room");
+    const response = await api("PUT", `/diagrams/${id}/content`, documentWith({ gateway: "api" }));
+    expect(response.status).toBe(200);
+    const both = { task: "room", gateway: "api" };
+    await expect.poll(() => [contentOf(ana.doc), contentOf(ben.doc)]).toEqual([both, both]);
+    expect(await live(id)).toEqual(both);
+    const bytes = new Uint8Array(await (await api("GET", `/diagrams/${id}/content`)).arrayBuffer());
+    expect(bytes).toEqual(new Uint8Array(Y.encodeStateAsUpdate(ana.doc)));
+    for (const { socket } of [ana, ben]) socket.close();
+    await expect.poll(() => inDatabase(id), SOON).toEqual(both);
+  });
+
+  it("many at once by both ways lose nothing", async () => {
+    const { id } = await create();
+    const people = await Promise.all(Array.from({ length: 5 }, () => open(id)));
+    const keys = Array.from({ length: 20 }, (_, i) => `k${String(i).padStart(2, "0")}`);
+    const answers = await Promise.all(
+      keys.map((key, i) => {
+        if (i % 4 === 0) return api("PUT", `/diagrams/${id}/content`, documentWith({ [key]: "api" }));
+        people[i % 5]?.elements.set(key, "room");
+        return undefined;
+      }),
+    );
+    expect(answers.filter((a) => a && a.status !== 200)).toEqual([]);
+    for (const { doc } of people) await expect.poll(() => Object.keys(contentOf(doc)).sort(), SOON).toEqual(keys);
+    for (const { socket } of people) socket.close();
+    await expect.poll(async () => Object.keys((await inDatabase(id)) ?? {}).sort(), SOON).toEqual(keys);
+  });
+
+  it("[H22-10] deleting closes the room and leaves nothing in it nor in the database", async () => {
+    const { id } = await create();
+    const [ana, ben] = [await open(id), await open(id)];
+    ana.elements.set("task", "secret");
+    await ana.saved();
+    await api("PUT", `/diagrams/${id}/content`, documentWith({ more: "x" }));
+    const late = await json<{ ticket: string }>(api("POST", `/diagrams/${id}/room-ticket`));
+    expect((await api("DELETE", `/diagrams/${id}`)).status).toBe(204);
+    expect(await Promise.all([ana.closed, ben.closed])).toEqual([4005, 4005]);
+    expect(await inDatabase(id)).toBeUndefined();
+    expect((await api("POST", `/diagrams/${id}/room-ticket`)).status).toBe(404);
+    // Given before, and good for a minute: there is nothing to enter.
+    await expect(connectWith(worker.url, id, late.ticket)).rejects.toThrow("refused");
+    // Another with the same id starts empty: the room kept nothing.
+    await create({ id });
+    expect(await live(id)).toBe(204);
+  });
+
+  it("[H22-10] a room whose diagram is gone from the database empties itself", async () => {
+    const { id } = await create();
+    const ana = await open(id);
+    ana.elements.set("task", "orphan");
+    await ana.saved();
+    await query(`delete from bpmnsmart.diagrams where id = '${id}'`);
+    ana.socket.close();
+    await ana.closed;
+    await expect
+      .poll(async () => {
+        await create({ id });
+        const content = await live(id);
+        if (content !== 204) await query(`delete from bpmnsmart.diagrams where id = '${id}'`);
+        return content;
+      }, SOON)
+      .toBe(204);
+  });
+
+  it("the database goes away and comes back: it is said, and nothing is lost", { timeout: 120_000 }, async () => {
+    const { id } = await create();
+    const ana = await open(id);
+    ana.elements.set("task", "before");
+    await ana.saved();
+    database.stop();
+    try {
+      ana.elements.set("gateway", "meanwhile");
+      await ana.saved();
+      await expect.poll(() => ana.numbers(101), { timeout: 40_000, interval: 200 }).toEqual([[1]]);
+    } finally {
+      await database.start();
+    }
+    await expect.poll(() => ana.numbers(101), { timeout: 40_000, interval: 200 }).toEqual([[1], [0]]);
+    expect(await inDatabase(id)).toEqual({ task: "before", gateway: "meanwhile" });
+    ana.socket.close();
+  });
+
   it("whoever leaves gets a clean goodbye", async () => {
-    const { socket } = await connect(ONE);
+    const { socket } = await open((await create()).id);
     const closed = new Promise<CloseEvent>((resolve) => socket.addEventListener("close", resolve));
     socket.close(1000);
     expect((await closed).wasClean).toBe(true);

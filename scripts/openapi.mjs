@@ -14,7 +14,8 @@ const unused = () => Promise.reject(new Error("the contract is built without ans
 const { app } = createApi({
   auth: { issuer: "https://issuer.invalid", audience: "none" },
   database: { use: unused, transaction: unused },
-  enterRoom: unused,
+  rooms: { enter: unused, read: unused, save: unused, remove: unused },
+  ticketSecrets: [],
   logger: { info: () => undefined, error: () => undefined },
   webOrigins: [],
 });

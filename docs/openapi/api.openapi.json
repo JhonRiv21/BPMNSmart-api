@@ -125,6 +125,17 @@
         "required": [
           "diagrams"
         ]
+      },
+      "RoomTicket": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ]
       }
     },
     "parameters": {}
@@ -676,6 +687,7 @@
           }
         ],
         "summary": "Delete a diagram and its content, for good",
+        "description": "Whoever has it open is disconnected.",
         "parameters": [
           {
             "schema": {
@@ -761,8 +773,8 @@
             "session": []
           }
         ],
-        "summary": "Save the content, replacing what there was",
-        "description": "The binary state of the document. The API keeps it as it comes, without reading it.",
+        "summary": "Save the content, joined to what there is",
+        "description": "A Yjs update (version 1), such as the whole document. It is one more change: it reaches whoever has the diagram open, and nothing that was there is lost. For whoever saves without a connection to the room.",
         "parameters": [
           {
             "schema": {
@@ -797,7 +809,7 @@
             }
           },
           "400": {
-            "description": "The id of the diagram is not a UUID, or the content is empty",
+            "description": "The id of the diagram is not a UUID, or the content is not a Yjs update",
             "content": {
               "application/json": {
                 "schema": {
@@ -837,7 +849,7 @@
             }
           },
           "413": {
-            "description": "`content_too_large`: more than 2097152 bytes",
+            "description": "`content_too_large`: more than 2097152 bytes, or the document would be. Nothing changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -884,7 +896,8 @@
             "session": []
           }
         ],
-        "summary": "The content as it was last saved",
+        "summary": "The content as it is now",
+        "description": "The whole document as a Yjs update, with what its room has not passed on to the database yet.",
         "parameters": [
           {
             "schema": {
@@ -974,10 +987,104 @@
         }
       }
     },
+    "/diagrams/{diagramId}/room-ticket": {
+      "post": {
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "A ticket to enter the room of a diagram",
+        "description": "It opens that room, once, within 60 seconds. Ask for one before each connection.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "diagramId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The ticket. It goes in the second subprotocol of the connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTicket"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id of the diagram is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "There is no valid session. It never says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such diagram, or it belongs to someone else: the answer is the same",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists and does not take that method; `Allow` lists the ones it takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed inside. The detail stays in the log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Something the API needs does not answer. Worth trying again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/rooms/{diagramId}": {
       "get": {
-        "summary": "Real-time room of a diagram (WebSocket, binary messages only)",
-        "description": "Each binary message reaches the other connections of the room. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 1048576 bytes at once\n- 4002 `room_full`: the room already has 50 connections\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
+        "summary": "Real-time room of a diagram (WebSocket)",
+        "description": "It is opened with two subprotocols: `bpmnsmart.v1` and `ticket.<ticket>`, with a ticket of `POST /diagrams/{diagramId}/room-ticket`. The messages are in `docs/room-protocol.md`. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 2098176 bytes at once, or more than 16384 of awareness\n- 4002 `room_full`: the room already has 50 connections\n- 4003 `document_too_large`: its change would take the document over 2097152 bytes, and was not taken. Coming back with that change in place ends the same way\n- 4004 `invalid_message`: it sent something that is not of the protocol\n- 4005 `diagram_deleted`: the diagram no longer exists. Do not come back\n- 4006 `room_restarted`: the room lost changes it had not confirmed yet. Come back, and the synchronization sends them again\n- 4007 `read_only`: its ticket only lets it look, and it sent a change\n- 4008 `stay_over`: it has been in for 60 minutes. Ask for another ticket\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
         "parameters": [
           {
             "schema": {
@@ -1003,8 +1110,28 @@
               }
             }
           },
+          "401": {
+            "description": "The ticket is missing, expired, used, altered or of another diagram. It never says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "403": {
             "description": "The page that connects is not an allowed origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The diagram was deleted after the ticket was given",
             "content": {
               "application/json": {
                 "schema": {
@@ -1035,6 +1162,16 @@
           },
           "500": {
             "description": "Something failed inside. The detail stays in the log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The room cannot bring the content yet. Worth trying again, with another ticket",
             "content": {
               "application/json": {
                 "schema": {

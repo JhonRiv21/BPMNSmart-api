@@ -8,5 +8,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DiagramRoom"] }],
   // Once a day: the query that keeps the free Supabase project from being paused for inactivity.
   "triggers": { "crons": ["17 6 * * *"] },
-  "observability": { "enabled": true },
+  // Without the line that Cloudflare writes for each request: it would keep the header where the ticket of a room travels,
+  // which it does not hide. What the API itself logs is kept.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
 }

@@ -3,6 +3,8 @@ export interface Config {
   auth: { issuer: string; audience: string };
   databaseUrl: string;
   preparedStatements: boolean;
+  // The first signs the tickets of the rooms; the other, when there is one, is the one before, still taken.
+  ticketSecrets: string[];
   webOrigins: string[];
 }
 
@@ -11,6 +13,8 @@ export interface Variables {
   AUTH_ISSUER?: string;
   DATABASE_URL?: string;
   PREPARED_STATEMENTS?: string;
+  ROOM_TICKET_SECRET?: string;
+  ROOM_TICKET_SECRET_PREVIOUS?: string;
   WEB_ORIGINS?: string;
 }
 
@@ -23,6 +27,10 @@ export class ConfigurationError extends Error {
     this.variable = variable;
   }
 }
+
+// As many bytes as the signature has: with fewer, it is the secret that gets guessed.
+const SECRET_LENGTH = 32;
+const TOO_SHORT = `must have at least ${SECRET_LENGTH} characters`;
 
 export function loadConfig(variables: Variables): Config {
   const databaseUrl = variables.DATABASE_URL;
@@ -50,7 +58,19 @@ export function loadConfig(variables: Variables): Config {
   const audience = variables.AUTH_AUDIENCE;
   if (!audience) throw new ConfigurationError("AUTH_AUDIENCE", "is missing");
 
-  return { auth: { issuer, audience }, databaseUrl, preparedStatements: prepared === "true", webOrigins };
+  const { ROOM_TICKET_SECRET: secret, ROOM_TICKET_SECRET_PREVIOUS: previous } = variables;
+  if (!secret) throw new ConfigurationError("ROOM_TICKET_SECRET", "is missing");
+  if (secret.length < SECRET_LENGTH) throw new ConfigurationError("ROOM_TICKET_SECRET", TOO_SHORT);
+  if (previous && previous.length < SECRET_LENGTH)
+    throw new ConfigurationError("ROOM_TICKET_SECRET_PREVIOUS", TOO_SHORT);
+
+  return {
+    auth: { issuer, audience },
+    databaseUrl,
+    preparedStatements: prepared === "true",
+    ticketSecrets: previous ? [secret, previous] : [secret],
+    webOrigins,
+  };
 }
 
 function isOrigin(value: string): boolean {

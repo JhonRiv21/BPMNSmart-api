@@ -7,5 +7,7 @@ export interface Env {
   AUTH_ISSUER: string;
   DATABASE_URL: string;
   PREPARED_STATEMENTS?: string;
+  ROOM_TICKET_SECRET: string;
+  ROOM_TICKET_SECRET_PREVIOUS?: string;
   WEB_ORIGINS: string;
 }
