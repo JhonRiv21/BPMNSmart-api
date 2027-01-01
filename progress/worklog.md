@@ -42,7 +42,7 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - Built: tickets, the document in the room, batches, saving to Postgres with alarms and retries, one way to the content, deletion. The scenarios of H22 that belong to the API.
 - Objected before building, and agreed: the time awake is the limit of the free plan (D30), the ticket in the subprotocol with the logs of Cloudflare off (D28), `PUT` joins (D29), a change that is too large closes its connection (D33).
 - Breaking the code on purpose showed two tests missing: that "safe" is said only after writing, and that a change that fails half way leaves nothing. Both are there now.
-- Measured on Cloudflare what it costs a room to wake up: up to 254 ms with 2 MB, and nothing cut off (D34).
+- Measured on Cloudflare what it costs a room to wake up: up to 396 ms with 2 MB, and nothing cut off (D34).
 - The audit found that small deletions in a long text took a document over its limit, and that it could never be saved again (D35, D36, D37). Also: contents from before that are not Yjs (D38), limits on saving through the API and coming in (D31), and the owner checked again inside the room (F-008).
 - Looking for cases at random showed another one: of two changes in a row that arrived before the one they depend on, the second was confirmed and not kept. Fixed.
 - Next: the editor of the web against this room.

@@ -78,6 +78,6 @@ It may take up to 2 seconds, for the spacing of the writes. A `GET` of something
 
 **Awareness is not checked.** Anyone in the room, also with a ticket to look, can publish the state of another client or take it away: names and cursors are not proof of who is there. It does not touch the document. Block B06, which brings the cursors, has to tie each connection to its client.
 
-**Whoever never sends anything may see the close some 10 seconds late.** It happens locally, in the runtime and without our code. A client that sends its step 1 on coming in, as it should, sees it at once.
+**Whoever never sends anything sees the close some 10 seconds late, but only locally.** It is the local runtime, without our code; on Cloudflare it took 138 ms. A client that sends its step 1 on coming in, as it should, sees it at once.
 
 The ticket travels in a header that Cloudflare does not hide from its logs. The log it writes for each request is off for that reason (`wrangler.jsonc`). Whoever can follow the live log of the account could still see one, which is good for one use and 60 seconds.

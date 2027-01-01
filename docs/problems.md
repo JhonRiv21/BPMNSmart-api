@@ -22,7 +22,7 @@ What got in the way, so nobody trips on it twice.
 - **Yjs keeps aside, without telling, a change that depends on another that has not arrived**: no `update` event. Whoever only writes what the event brings loses it. And it changes what is pending inside the same object, so the bytes have to be compared, not the object. `src/rooms/room-document.ts` looks at both.
 - **A Yjs document may grow by more than the change weighs**: taking one letter out of a long text cuts it in three. Adding up the bytes of the changes says less than the truth.
 - **Yjs reads whatever starts with two zeros as an empty document**, without complaining about the rest.
-- **Locally, a socket that can hibernate and whose client never sent anything closes late.** A Worker of twenty lines does it too. Not checked on Cloudflare: `platform:probe -- --rooms` measures it.
+- **Locally, a socket that can hibernate and whose client never sent anything closes late.** Some 10 seconds, and a Worker of twenty lines does it too. On Cloudflare it took 138 ms, the one time it was measured (`docs/platform-rooms.md`).
 - **`applyUpdate` of Yjs may fail half way**, with part of the change already in the document. After an error the document is read again from the storage.
 - **The tests cannot take the memory of a room away while it has a write pending**: `evictDurableObject` waits for the timer.
 - **`wrangler hyperdrive create` only takes the address of the database as an argument**, so while the platform probe runs it, other programs of the same machine can see it in the list of processes. It is never printed or logged.
