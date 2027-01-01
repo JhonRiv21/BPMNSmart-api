@@ -1,6 +1,6 @@
 {
   "note": "Generated from the stories by the coordinator. Never edit by hand. Titles are in Spanish, as the stories are.",
-  "total": 85,
+  "total": 92,
   "scenarios": [
     {
       "id": "H00-01",
@@ -47,6 +47,24 @@
         "api"
       ],
       "fingerprint": "9b424691c3f80383"
+    },
+    {
+      "id": "H00-06",
+      "story": "H00",
+      "title": "El estado cambia a sin conexión si el servidor deja de responder",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "211154f2a0eb7315"
+    },
+    {
+      "id": "H00-07",
+      "story": "H00",
+      "title": "El estado vuelve a conectado cuando el servidor responde de nuevo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "14363c1ec53f6d88"
     },
     {
       "id": "H01-01",
@@ -247,6 +265,33 @@
       "fingerprint": "13e738ded7d8e549"
     },
     {
+      "id": "H03-10",
+      "story": "H03",
+      "title": "Meter y sacar una figura de un subproceso",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4cf8345f3611d84a"
+    },
+    {
+      "id": "H03-11",
+      "story": "H03",
+      "title": "Un flujo no queda cruzando el borde de un subproceso",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "e0086d7292000750"
+    },
+    {
+      "id": "H03-12",
+      "story": "H03",
+      "title": "Un subproceso no se encoge por debajo de lo que contiene",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "fa3cb8f1a517e409"
+    },
+    {
       "id": "H04-01",
       "story": "H04",
       "title": "Conectar desde la figura seleccionada",
@@ -380,6 +425,15 @@
         "web"
       ],
       "fingerprint": "26a00235ddd65221"
+    },
+    {
+      "id": "H05-08",
+      "story": "H05",
+      "title": "Un nombre que no cabe se corta y se puede leer completo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "341332d42ce52823"
     },
     {
       "id": "H07-01",
@@ -596,6 +650,15 @@
         "web"
       ],
       "fingerprint": "94d4d4c49898a044"
+    },
+    {
+      "id": "H19-08",
+      "story": "H19",
+      "title": "Al cerrar sesión no quedan copias de mis diagramas en el navegador",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "8db7c61479d4714a"
     },
     {
       "id": "H20-01",
