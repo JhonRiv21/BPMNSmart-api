@@ -1,6 +1,6 @@
 {
   "note": "Generated from the stories by the coordinator. Never edit by hand. Titles are in Spanish, as the stories are.",
-  "total": 106,
+  "total": 159,
   "scenarios": [
     {
       "id": "H00-01",
@@ -481,6 +481,15 @@
       "fingerprint": "90998a5f30ea2472"
     },
     {
+      "id": "H07-06",
+      "story": "H07",
+      "title": "Lo que se agrega así queda limpio",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "6d397cc34781252a"
+    },
+    {
       "id": "H08-01",
       "story": "H08",
       "title": "Deshacer y rehacer con el teclado",
@@ -535,6 +544,402 @@
       "fingerprint": "16b20c83f0c2c1ce"
     },
     {
+      "id": "H09-01",
+      "story": "H09",
+      "title": "Poner un pool",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "2ee56d6eec02522d"
+    },
+    {
+      "id": "H09-02",
+      "story": "H09",
+      "title": "Envolver lo que ya está dibujado",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "d76053817518a1db"
+    },
+    {
+      "id": "H09-03",
+      "story": "H09",
+      "title": "Dividir un pool en carriles",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "f144b6271e99b7e6"
+    },
+    {
+      "id": "H09-04",
+      "story": "H09",
+      "title": "Insertar un carril arriba o abajo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "602a6db944c12a4b"
+    },
+    {
+      "id": "H09-05",
+      "story": "H09",
+      "title": "Redimensionar un carril no descuadra a los demás",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "a14b5a7124d4d5d2"
+    },
+    {
+      "id": "H09-06",
+      "story": "H09",
+      "title": "Un carril no se encoge por debajo de lo que contiene",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "db1e71e2a04e8ca8"
+    },
+    {
+      "id": "H09-07",
+      "story": "H09",
+      "title": "Redimensionar el pool",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c3e03b8f860721fb"
+    },
+    {
+      "id": "H09-08",
+      "story": "H09",
+      "title": "Reordenar carriles",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "28fe63578d31a4dd"
+    },
+    {
+      "id": "H09-09",
+      "story": "H09",
+      "title": "Quitar un carril",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "125019dac914a40f"
+    },
+    {
+      "id": "H09-10",
+      "story": "H09",
+      "title": "Mover una figura a otro carril",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "5d6bb53473b4e91f"
+    },
+    {
+      "id": "H09-11",
+      "story": "H09",
+      "title": "Agregar la siguiente figura respeta el carril",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "8e495b69888232fb"
+    },
+    {
+      "id": "H09-12",
+      "story": "H09",
+      "title": "Mover un pool mueve todo lo suyo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "b2cf619015a2f922"
+    },
+    {
+      "id": "H09-13",
+      "story": "H09",
+      "title": "Colapsar y expandir un pool",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c53e96e25ed4d266"
+    },
+    {
+      "id": "H09-14",
+      "story": "H09",
+      "title": "Borrar un pool",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "6864643d24108b34"
+    },
+    {
+      "id": "H09-15",
+      "story": "H09",
+      "title": "El flujo de secuencia no sale del pool",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "aac2f0f0a5d5456d"
+    },
+    {
+      "id": "H09-16",
+      "story": "H09",
+      "title": "Nombrar un carril",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "798d157f332e32b6"
+    },
+    {
+      "id": "H10-01",
+      "story": "H10",
+      "title": "Un flujo rodea la figura que tiene en medio",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "a28fd32efeb7805c"
+    },
+    {
+      "id": "H10-02",
+      "story": "H10",
+      "title": "Mover una figura vuelve a trazar sus flujos",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "91492e2590980142"
+    },
+    {
+      "id": "H10-03",
+      "story": "H10",
+      "title": "Varios flujos por el mismo lado se reparten",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "636eeaaebbef4085"
+    },
+    {
+      "id": "H10-04",
+      "story": "H10",
+      "title": "Mover un segmento",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "606de03afc2a327f"
+    },
+    {
+      "id": "H10-05",
+      "story": "H10",
+      "title": "Agregar y quitar un punto de quiebre",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "9c489a061d92eeb8"
+    },
+    {
+      "id": "H10-06",
+      "story": "H10",
+      "title": "Volver al trazado automático",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "62aa00297cf9e374"
+    },
+    {
+      "id": "H10-07",
+      "story": "H10",
+      "title": "Un flujo acomodado a mano sigue a sus extremos",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "0b2b08c7873e22af"
+    },
+    {
+      "id": "H10-08",
+      "story": "H10",
+      "title": "Reconectar un extremo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4b913f1b738e8b10"
+    },
+    {
+      "id": "H10-09",
+      "story": "H10",
+      "title": "Elegir el lado por donde entra o sale",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "795bba463b444f2a"
+    },
+    {
+      "id": "H10-10",
+      "story": "H10",
+      "title": "El trazado es estable",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "76a59a06a7a83f5d"
+    },
+    {
+      "id": "H10-11",
+      "story": "H10",
+      "title": "Deshacer un ajuste a mano",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "df7983f573f3f967"
+    },
+    {
+      "id": "H11-01",
+      "story": "H11",
+      "title": "Unir dos pools",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "5a08003ed5c0c513"
+    },
+    {
+      "id": "H11-02",
+      "story": "H11",
+      "title": "Unir con el borde de un pool",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4c89049f86f6c954"
+    },
+    {
+      "id": "H11-03",
+      "story": "H11",
+      "title": "Dentro del mismo pool no hay flujo de mensaje",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "fea70e6dc39d77da"
+    },
+    {
+      "id": "H11-04",
+      "story": "H11",
+      "title": "Lo que no puede enviar ni recibir mensajes lo dice",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "8897bf4c08f15429"
+    },
+    {
+      "id": "H11-05",
+      "story": "H11",
+      "title": "Nombrar un flujo de mensaje",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "82812085c4568855"
+    },
+    {
+      "id": "H11-06",
+      "story": "H11",
+      "title": "El flujo de mensaje sigue a los pools",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "a2b9aad7796ea125"
+    },
+    {
+      "id": "H11-07",
+      "story": "H11",
+      "title": "Pasar una figura a otro pool cambia sus flujos",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "cca2f478f1ead2bd"
+    },
+    {
+      "id": "H12-01",
+      "story": "H12",
+      "title": "Poner un evento en el borde de una tarea",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "cd317ae353533ada"
+    },
+    {
+      "id": "H12-02",
+      "story": "H12",
+      "title": "El evento de borde se desliza por el borde",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "dbf8b571f078ec58"
+    },
+    {
+      "id": "H12-03",
+      "story": "H12",
+      "title": "Del evento de borde sale un camino",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "7eda4dc3bce7f50a"
+    },
+    {
+      "id": "H12-04",
+      "story": "H12",
+      "title": "Redimensionar la actividad conserva sus eventos de borde",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "36af3607b4eb1fba"
+    },
+    {
+      "id": "H12-05",
+      "story": "H12",
+      "title": "Borrar la actividad borra sus eventos de borde",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c754a6bdb13f5789"
+    },
+    {
+      "id": "H12-06",
+      "story": "H12",
+      "title": "Unir una anotación a lo que explica",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "82f35399bba6a50a"
+    },
+    {
+      "id": "H12-07",
+      "story": "H12",
+      "title": "Agregar una anotación desde la barra de la figura",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "d2e4a646f4a8f219"
+    },
+    {
+      "id": "H12-08",
+      "story": "H12",
+      "title": "Unir datos a una actividad, en los dos sentidos",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4917ceab2f7b49d6"
+    },
+    {
+      "id": "H12-09",
+      "story": "H12",
+      "title": "Los datos no se unen con lo que no los usa",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "7401507c8b4e6c5f"
+    },
+    {
+      "id": "H12-10",
+      "story": "H12",
+      "title": "Las asociaciones siguen a sus extremos",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "21c0fb1385d723b7"
+    },
+    {
       "id": "H18-01",
       "story": "H18",
       "title": "El diagrama sigue ahí al recargar",
@@ -587,6 +992,15 @@
         "web"
       ],
       "fingerprint": "a3aee970d3abe8d4"
+    },
+    {
+      "id": "H18-07",
+      "story": "H18",
+      "title": "Recargar enseguida no pierde nada",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "481312df35dd04d2"
     },
     {
       "id": "H19-01",
@@ -772,6 +1186,15 @@
         "api"
       ],
       "fingerprint": "d7383f3b0f117d37"
+    },
+    {
+      "id": "H20-13",
+      "story": "H20",
+      "title": "Dos pestañas sobre el mismo diagrama no se pisan",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "3198bb8a09663c94"
     },
     {
       "id": "H21-01",
@@ -962,6 +1385,60 @@
         "web"
       ],
       "fingerprint": "f99eac3df32b6b6c"
+    },
+    {
+      "id": "H38-01",
+      "story": "H38",
+      "title": "Marcar el flujo predeterminado",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "f1e11b84d92cf483"
+    },
+    {
+      "id": "H38-02",
+      "story": "H38",
+      "title": "Quitar la marca",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "746039b90bf6a76e"
+    },
+    {
+      "id": "H38-03",
+      "story": "H38",
+      "title": "Marcar un flujo como condicional",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "9189eca26c63016a"
+    },
+    {
+      "id": "H38-04",
+      "story": "H38",
+      "title": "Solo se ofrece donde aplica",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "eabdb359cfc301b6"
+    },
+    {
+      "id": "H38-05",
+      "story": "H38",
+      "title": "La marca no queda huérfana",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "b56daa4a6c66bd6c"
+    },
+    {
+      "id": "H38-06",
+      "story": "H38",
+      "title": "Saltos donde dos flujos se cruzan",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "44431229c57435d2"
     }
   ]
 }
