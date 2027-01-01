@@ -42,4 +42,5 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - Built: tickets, the document in the room, batches, saving to Postgres with alarms and retries, one way to the content, deletion. The scenarios of H22 that belong to the API.
 - Objected before building, and agreed: the time awake is the limit of the free plan (D30), the ticket in the subprotocol with the logs of Cloudflare off (D28), `PUT` joins (D29), a change that is too large closes its connection (D33).
 - Breaking the code on purpose showed two tests missing: that "safe" is said only after writing, and that a change that fails half way leaves nothing. Both are there now.
-- Next: measure on Cloudflare what it costs a room to wake up with a large document (`npm run platform:probe -- --rooms`), before closing the block.
+- Measured on Cloudflare what it costs a room to wake up: up to 254 ms with 2 MB, and nothing cut off (D34).
+- Next: the editor of the web against this room.
