@@ -33,7 +33,7 @@ const smallBody = bodyLimit({
 // JSON is UTF-8. Read as such, anything else would be stored with its characters changed and no warning.
 const utf8Body: MiddlewareHandler = async (c, next) => {
   const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(c.req.header("content-type") ?? "")?.[1];
-  let valid = charset === undefined || charset.toLowerCase() === "utf-8";
+  let valid = charset === undefined || /^utf-?8$/i.test(charset);
   try {
     new TextDecoder("utf-8", { fatal: true }).decode(await c.req.arrayBuffer());
   } catch {

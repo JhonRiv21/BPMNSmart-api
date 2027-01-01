@@ -261,10 +261,8 @@
                   },
                   "title": {
                     "type": "string",
-                    "description": "The spaces around it are removed and it is normalized to NFC; then it has from 1 to 120 code points. It needs something visible, and takes no control characters, including the ones that change the direction of the text. \"Untitled diagram\" when it is not given.",
+                    "description": "The spaces around it are removed and it is normalized to NFC, and what is left is what counts: from 1 to 120 code points, with something visible among them. It takes no control characters, no line or paragraph separators (U+2028, U+2029) and none of the characters that reverse or isolate the direction of the text (U+202A to U+202E, U+2066 to U+2069). \"Untitled diagram\" when it is not given.",
                     "minLength": 1,
-                    "maxLength": 120,
-                    "pattern": "\\S",
                     "example": "Purchase"
                   }
                 }
@@ -566,10 +564,8 @@
                 "properties": {
                   "title": {
                     "type": "string",
-                    "description": "The spaces around it are removed and it is normalized to NFC; then it has from 1 to 120 code points. It needs something visible, and takes no control characters, including the ones that change the direction of the text.",
+                    "description": "The spaces around it are removed and it is normalized to NFC, and what is left is what counts: from 1 to 120 code points, with something visible among them. It takes no control characters, no line or paragraph separators (U+2028, U+2029) and none of the characters that reverse or isolate the direction of the text (U+202A to U+202E, U+2066 to U+2069).",
                     "minLength": 1,
-                    "maxLength": 120,
-                    "pattern": "\\S",
                     "example": "Purchase"
                   }
                 },

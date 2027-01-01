@@ -6,6 +6,7 @@ import { userOf } from "../../../platform/http/session.ts";
 import { createDiagram } from "../application/create-diagram.ts";
 import {
   DEFAULT_TITLE,
+  isOneLine,
   isTitle,
   normalizeTitle,
   MAX_CONTENT_BYTES,
@@ -18,13 +19,12 @@ import type { DiagramRepository } from "../ports/diagram-repository.ts";
 const BINARY = "application/octet-stream";
 
 const DiagramId = z.uuid().toLowerCase();
-const TITLE_RULES = `The spaces around it are removed and it is normalized to NFC; then it has from 1 to ${MAX_TITLE_LENGTH} code points. It needs something visible, and takes no control characters, including the ones that change the direction of the text.`;
-const Title = z.string().transform(normalizeTitle).refine(isTitle).openapi({
+// In words and not as maxLength or pattern: those would count what is sent, and the API counts what it keeps.
+const TITLE_RULES = `The spaces around it are removed and it is normalized to NFC, and what is left is what counts: from 1 to ${MAX_TITLE_LENGTH} code points, with something visible among them. It takes no control characters, no line or paragraph separators (U+2028, U+2029) and none of the characters that reverse or isolate the direction of the text (U+202A to U+202E, U+2066 to U+2069).`;
+const Title = z.string().refine(isOneLine).transform(normalizeTitle).refine(isTitle).openapi({
   type: "string",
   description: TITLE_RULES,
   minLength: 1,
-  maxLength: MAX_TITLE_LENGTH,
-  pattern: "\\S",
   example: "Purchase",
 });
 const DiagramBody = z

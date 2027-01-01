@@ -241,8 +241,21 @@ describe("limits", () => {
     ["a private character", "\ue000", 400],
     ["tags", "\u{e0041}\u{e0042}", 400],
     ["several of them with spaces", "\u200b \u3164 \u2060", 400],
-    ["text that reads backwards", "\u202egnp.exe", 400],
-    ["an isolated direction", "a\u2066b", 400],
+    ...["202a", "202b", "202c", "202d", "202e", "2066", "2067", "2068", "2069"].map(
+      (code): [string, string, number] => [
+        `text with the direction control U+${code}`,
+        `a${String.fromCharCode(Number.parseInt(code, 16))}b`,
+        400,
+      ],
+    ),
+    ["only a combining mark", "\u0301", 400],
+    ["only the place of an object", "\ufffc", 400],
+    ["only a character that is not one", "\uffff", 400],
+    ["a line separator inside", "a\u2028b", 400],
+    ["a line separator at the start", "\u2028a", 400],
+    ["a paragraph separator at the end", "a \u2029", 400],
+    ["Arabic and Latin with their direction marks", "\u0634\u061c BPMN\u200e 2", 200],
+    ["a letter with a mark that has no composed form", "x\u0301", 200],
     ["a family", "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", 200],
     ["Arabic", "\u0634\u0631\u0627\u0621", 200],
     ["Persian with its joiner", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", 200],
@@ -273,8 +286,8 @@ describe("limits", () => {
     }
   });
 
-  it("JSON that says it is UTF-8 is taken", async () => {
-    const headers = { authorization: `Bearer ${ana.token}`, "content-type": 'application/json; charset="UTF-8"' };
+  it.each(['"UTF-8"', "utf8"])("JSON that says it is %s is taken", async (charset) => {
+    const headers = { authorization: `Bearer ${ana.token}`, "content-type": `application/json; charset=${charset}` };
     const response = await fetch(new URL("/diagrams", worker.url), { method: "POST", headers, body: '{"title":"ñ"}' });
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ title: "ñ" });
