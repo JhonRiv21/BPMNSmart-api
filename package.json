@@ -11,6 +11,9 @@
   "scripts": {
     "dev:up": "node scripts/dev-up.mjs",
     "dev:down": "node scripts/dev-down.mjs",
+    "stack:up": "node scripts/stack-up.mjs",
+    "stack:down": "node scripts/stack-down.mjs",
+    "stack:seed": "node scripts/stack-seed.mjs",
     "gate": "node scripts/gate.mjs full",
     "gate:quick": "node scripts/gate.mjs quick",
     "progress": "node scripts/progress.mjs",
