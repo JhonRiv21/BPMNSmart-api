@@ -33,3 +33,17 @@ Numbered, never renumbered. One that changes gets a new entry that names the old
 **D15. A room closes with codes of its own: 4001 `message_too_big`, 4002 `room_full`.** (2026-12-31) The range 4000 to 4999 is for applications, and the web can tell them from the ones of the protocol. The full room accepts the connection and closes it at once, because a browser cannot read the answer of a refused upgrade. They are written in the contract, in the description of the route.
 
 **D16. A wrong configuration answers `internal_error` on every route.** (2026-12-31) The log names the variable and nothing else. The daily query fails too, so the platform records it.
+
+**D17. Every route asks for a session unless `PUBLIC_ROUTES` names it.** (2026-12-31) The check is one middleware over the whole API, not something each route has to remember. `openapi:check` also makes each route say so in the contract.
+
+**D18. `jose` checks the sessions.** (2026-12-31) It has no dependencies, uses the cryptography of the runtime and already does what is easy to get wrong: it caches the keys, asks again when it sees a new one, and not more than once every 30 seconds. Only ES256 is taken. A session that was closed is still good until it expires, an hour by default: checking each one with Supabase would cost a call per request.
+
+**D19. A wrong token is a 401 without a reason; an issuer or a database that does not answer is a 503.** (2026-12-31) With a 401, an outage of Supabase Auth would tell the web that every session has ended. The keys already in memory keep working meanwhile.
+
+**D20. The tables live in the schema `bpmnsmart`, which the Data API does not expose.** (2026-12-31) It completes D11: even if someone exposed it, `anon` and `authenticated` have no permission on it, and there are no policies. A test asks the Data API for them and gets nothing.
+
+**D21. The content is in a table of its own, as `bytea`.** (2026-12-31) Listing never loads it, and the room will write it without touching the rest. Deleting the diagram deletes it, by foreign key.
+
+**D22. `owner_id` is the `sub` of the session and references no table.** (2026-12-31) Pointing at `auth.users` would tie our tables to the inside of Supabase. The price: deleting an account there does not delete its diagrams, which has to be done when deleting an account becomes a story.
+
+**D23. Creating a diagram is a transaction that holds a lock per user.** (2026-12-31) Without it, two creations at once count 199 and both go in. It is the only operation that takes more than one statement.

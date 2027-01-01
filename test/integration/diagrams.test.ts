@@ -1,0 +1,256 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { as, PRIVATE_ROUTES, query, signUp, startWorker, type Call, type Person } from "./stack.ts";
+
+interface Diagram {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+let worker: Awaited<ReturnType<typeof startWorker>>;
+let ana: Person;
+let api: Call;
+beforeAll(async () => {
+  worker = await startWorker();
+  ana = await signUp();
+  api = as(worker.url, ana.token);
+});
+afterAll(() => worker.server.close());
+
+const read = async <T>(response: Response | Promise<Response>) => (await (await response).json()) as T;
+const created = (body: object = {}, call = api) => read<Diagram>(call("POST", "/diagrams", body));
+const listed = async (call = api) => (await read<{ diagrams: Diagram[] }>(call("GET", "/diagrams"))).diagrams;
+const newcomer = async () => as(worker.url, (await signUp()).token);
+const bytesOf = async (response: Response) => new Uint8Array(await response.arrayBuffer());
+const errorOf = async (response: Response) => [response.status, await response.json()];
+
+describe("creating", () => {
+  it("[H20-01] a diagram appears in the list of whoever created it", async () => {
+    const response = await api("POST", "/diagrams", { title: "  Diagrama sin título " });
+    expect(response.status).toBe(201);
+    const diagram = await read<Diagram>(response);
+    expect(Object.keys(diagram)).toEqual(["id", "title", "createdAt", "updatedAt"]);
+    expect(diagram.title).toBe("Diagrama sin título");
+    expect(await listed()).toContainEqual(diagram);
+    expect(await read(api("GET", `/diagrams/${diagram.id}`))).toEqual(diagram);
+    expect((await api("GET", `/diagrams/${diagram.id}/content`)).status).toBe(204);
+  });
+
+  it("works without a body", async () => {
+    const response = await api("POST", "/diagrams");
+    expect(response.status).toBe(201);
+    expect((await read<Diagram>(response)).title).toBe("Untitled diagram");
+  });
+
+  it("twice with the same id is one diagram, also at once and in capitals", async () => {
+    const id = crypto.randomUUID();
+    const answers = await Promise.all([
+      api("POST", "/diagrams", { id, title: "First" }),
+      api("POST", "/diagrams", { id: id.toUpperCase(), title: "First" }),
+    ]);
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 201]);
+    const again = await api("POST", "/diagrams", { id, title: "Second" });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ id, title: "First" });
+    expect((await listed()).filter((d) => d.id === id)).toHaveLength(1);
+  });
+
+  it("with the id of someone else's diagram is a 404, and theirs stays as it was", async () => {
+    const mine = await created({ title: "Mine" });
+    const response = await (await newcomer())("POST", "/diagrams", { id: mine.id, title: "Theirs" });
+    expect(await errorOf(response)).toEqual([404, { error: "not_found" }]);
+    expect(await read(api("GET", `/diagrams/${mine.id}`))).toEqual(mine);
+  });
+
+  it("stops at 200 diagrams, even when several are created at once", async () => {
+    const person = await signUp();
+    const call = as(worker.url, person.token);
+    await query(
+      `insert into bpmnsmart.diagrams (id, owner_id, title)
+       select gen_random_uuid(), '${person.id}', 'n' from generate_series(1, 198)`,
+    );
+    const answers = await Promise.all(Array.from({ length: 6 }, () => call("POST", "/diagrams", { title: "x" })));
+    expect(answers.map((a) => a.status).sort()).toEqual([201, 201, 409, 409, 409, 409]);
+    expect(await errorOf(await call("POST", "/diagrams"))).toEqual([409, { error: "diagram_limit_reached" }]);
+    const diagrams = await listed(call);
+    expect(diagrams).toHaveLength(200);
+    // Trying again a creation that did happen is not a new one.
+    expect((await call("POST", "/diagrams", { id: diagrams[0]?.id })).status).toBe(200);
+  });
+});
+
+describe("using", () => {
+  it.each(["true", "false"])(
+    "[H20-02] what is saved comes back byte by byte, with PREPARED_STATEMENTS=%s",
+    async (PREPARED_STATEMENTS) => {
+      const other = await startWorker({ PREPARED_STATEMENTS });
+      try {
+        const call = as(other.url, ana.token);
+        const diagram = await created({ title: "Purchase" }, call);
+        const path = `/diagrams/${diagram.id}/content`;
+        const everyByte = Uint8Array.from({ length: 256 }, (_, i) => i);
+        for (const content of [everyByte, new Uint8Array([0, 0])]) {
+          const saved = await call("PUT", path, content);
+          expect(saved.status).toBe(200);
+          expect(Date.parse((await read<Diagram>(saved)).updatedAt)).toBeGreaterThan(Date.parse(diagram.updatedAt));
+          const response = await call("GET", path);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("content-type")).toBe("application/octet-stream");
+          expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+          expect(response.headers.get("cache-control")).toBe("no-store");
+          expect(await bytesOf(response)).toEqual(content);
+        }
+      } finally {
+        await other.server.close();
+      }
+    },
+  );
+
+  it("[H20-04] the list has the last changed first, and is empty for whoever has none", async () => {
+    const call = await newcomer();
+    expect(await listed(call)).toEqual([]);
+    const [a, b, c] = [
+      await created({ title: "a" }, call),
+      await created({ title: "b" }, call),
+      await created({ title: "c" }, call),
+    ];
+    const titles = async () => (await listed(call)).map((d) => d.title);
+    expect(await titles()).toEqual(["c", "b", "a"]);
+    await call("PUT", `/diagrams/${a.id}/content`, new Uint8Array([1]));
+    expect(await titles()).toEqual(["a", "c", "b"]);
+    await call("PATCH", `/diagrams/${b.id}`, { title: "b2" });
+    expect(await titles()).toEqual(["b2", "a", "c"]);
+    expect((await listed(call)).map((d) => d.id)).toEqual([b.id, a.id, c.id]);
+  });
+
+  it("[H20-05] a new title is the one everywhere", async () => {
+    const { id } = await created({ title: "Diagrama sin título" });
+    const response = await api("PATCH", `/diagrams/${id}`, { title: " Compras " });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id, title: "Compras" });
+    expect(await read(api("GET", `/diagrams/${id}`))).toMatchObject({ title: "Compras" });
+    expect((await listed()).find((d) => d.id === id)?.title).toBe("Compras");
+  });
+
+  it("[H20-06] a deleted diagram is gone from the list and from its address", async () => {
+    const { id } = await created();
+    const kept = await created();
+    expect((await api("DELETE", `/diagrams/${id}`)).status).toBe(204);
+    const ids = (await listed()).map((d) => d.id);
+    expect(ids).not.toContain(id);
+    expect(ids).toContain(kept.id);
+    for (const { method, path, body } of PRIVATE_ROUTES.filter((r) => r.path.includes("{diagramId}")))
+      expect((await api(method, path.replace("{diagramId}", id), body)).status, `${method} ${path}`).toBe(404);
+  });
+
+  it("[H20-12] deleting leaves neither the diagram nor its content in the database", async () => {
+    const { id } = await created();
+    await api("PUT", `/diagrams/${id}/content`, new Uint8Array([1, 2, 3]));
+    const rows = () =>
+      query(
+        `select 'diagram' as what from bpmnsmart.diagrams where id = '${id}'
+         union all select 'content' from bpmnsmart.diagram_contents where diagram_id = '${id}'`,
+      );
+    expect(await rows()).toHaveLength(2);
+    await api("DELETE", `/diagrams/${id}`);
+    expect(await rows()).toEqual([]);
+  });
+});
+
+describe("who may", () => {
+  // It goes over every route of the contract with an id, so a new one that forgets the owner fails here.
+  it("[H20-07] to anyone else, a diagram does not exist, and nothing they try touches it", async () => {
+    const mine = await created({ title: "Mine" });
+    const path = `/diagrams/${mine.id}`;
+    const content = new Uint8Array([4, 2]);
+    const saved = await read<Diagram>(api("PUT", `${path}/content`, content));
+
+    const other = await newcomer();
+    const routes = PRIVATE_ROUTES.filter((r) => r.path.includes("{diagramId}"));
+    expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual(
+      expect.arrayContaining([
+        "GET /diagrams/{diagramId}",
+        "GET /diagrams/{diagramId}/content",
+        "PUT /diagrams/{diagramId}/content",
+        "PATCH /diagrams/{diagramId}",
+        "DELETE /diagrams/{diagramId}",
+      ]),
+    );
+    for (const route of routes) {
+      const response = await other(route.method, route.path.replace("{diagramId}", mine.id), route.body);
+      expect(await errorOf(response), `${route.method} ${route.path}`).toEqual([404, { error: "not_found" }]);
+    }
+    expect(await listed(other)).toEqual([]);
+
+    expect(await read(api("GET", path))).toEqual(saved);
+    expect(await bytesOf(await api("GET", `${path}/content`))).toEqual(content);
+  });
+});
+
+describe("limits", () => {
+  const MAX = 2 * 1024 * 1024;
+  // Sent in pieces, so there is no Content-Length to believe.
+  const inPieces = (size: number) => {
+    let left = size;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left === 0) {
+          controller.close();
+          return;
+        }
+        const piece = Math.min(left, 64 * 1024);
+        controller.enqueue(new Uint8Array(piece).fill(7));
+        left -= piece;
+      },
+    });
+  };
+
+  it("[H20-09] what is over a limit is refused with its code, and what was saved stays", async () => {
+    const diagram = await created({ title: "Purchase" });
+    const path = `/diagrams/${diagram.id}`;
+    const saved = await read<Diagram>(api("PUT", `${path}/content`, new Uint8Array([1])));
+
+    const tooLarge = [413, { error: "content_too_large" }];
+    expect(await errorOf(await api("PUT", `${path}/content`, inPieces(MAX + 1)))).toEqual(tooLarge);
+    expect(await errorOf(await api("PUT", `${path}/content`, new Uint8Array(MAX + 1)))).toEqual(tooLarge);
+    const invalid = [400, { error: "invalid_request" }];
+    expect(await errorOf(await api("PATCH", path, { title: "x".repeat(121) }))).toEqual(invalid);
+    for (const { method, path: route, body } of PRIVATE_ROUTES.filter((r) => r.path.includes("{diagramId}")))
+      expect(await errorOf(await api(method, route.replace("{diagramId}", "not-an-id"), body))).toEqual(invalid);
+
+    expect(await read(api("GET", path))).toEqual(saved);
+    expect(await bytesOf(await api("GET", `${path}/content`))).toEqual(new Uint8Array([1]));
+  });
+
+  it("the very limit is taken", async () => {
+    const { id } = await created({ title: "🧩".repeat(120) });
+    expect((await api("PUT", `/diagrams/${id}/content`, inPieces(MAX))).status).toBe(200);
+    expect(await bytesOf(await api("GET", `/diagrams/${id}/content`))).toEqual(new Uint8Array(MAX).fill(7));
+  });
+
+  it.each<[string, number, string, string | undefined, string]>([
+    ["an empty title", 400, "application/json", '{"title":"   "}', "PATCH"],
+    ["a title that is not text", 400, "application/json", '{"title":7}', "PATCH"],
+    ["no title", 400, "application/json", "{}", "PATCH"],
+    ["a null byte, which Postgres cannot store", 400, "application/json", '{"title":"a\\u0000b"}', "PATCH"],
+    ["half a character", 400, "application/json", '{"title":"\\ud800"}', "PATCH"],
+    ["something that is not JSON", 400, "application/json", "{", "PATCH"],
+    ["a list", 400, "application/json", "[]", "PATCH"],
+    ["nothing", 400, "application/json", "", "PATCH"],
+    ["a form", 415, "text/plain", "title=x", "PATCH"],
+    ["a huge JSON", 413, "application/json", `{"title":"x","more":"${"y".repeat(20_000)}"}`, "PATCH"],
+    ["a content without bytes", 400, "application/octet-stream", undefined, "PUT"],
+    ["a content that says it is a page", 415, "text/html", "<html>", "PUT"],
+  ])("%s answers %i and changes nothing", async (_what, status, type, body, method) => {
+    const diagram = await created({ title: "Purchase" });
+    const path = `/diagrams/${diagram.id}`;
+    const response = await fetch(new URL(method === "PUT" ? `${path}/content` : path, worker.url), {
+      method,
+      headers: { authorization: `Bearer ${ana.token}`, "content-type": type },
+      ...(body === undefined ? {} : { body }),
+    });
+    expect(response.status).toBe(status);
+    expect(Object.keys((await response.json()) as object)).toEqual(["error"]);
+    expect(await read(api("GET", path))).toEqual(diagram);
+  });
+});

@@ -16,11 +16,23 @@ const MISTAKES: Array<[id: string, file: string, text: string]> = [
   ],
   ["F-003", "src/modules/diagrams/application/save.ts", 'logger.info("diagram_saved", { title: diagram.title });\n'],
   ["F-004", "src/rooms/room.ts", 'console.log("someone came in");\n'],
-  ["F-005", "src/modules/versions/infrastructure/repo.ts", "export const q = sql`select id from public.diagrams`;\n"],
+  [
+    "F-005",
+    "src/modules/versions/infrastructure/repo.ts",
+    "export const q = sql`select id from public.diagrams where owner_id = ${id}`;\n",
+  ],
+  [
+    "F-007",
+    "src/modules/diagrams/infrastructure/repo.ts",
+    "export const q = sql`select id from bpmnsmart.diagrams where id = ${id}`;\n",
+  ],
   ["F-006", "src/rooms/test/room.test.ts", `it.${"skip"}("relays", () => {});\n`],
 ];
 const CORRECT: Array<[file: string, text: string]> = [
-  ["src/modules/diagrams/infrastructure/repo.ts", "export const q = sql`select id from diagrams where id = ${id}`;\n"],
+  [
+    "src/modules/diagrams/infrastructure/repo.ts",
+    "export const q = sql`select id from diagrams where owner_id = ${id}`;\n",
+  ],
   ["src/modules/diagrams/http/routes.ts", 'export const f = (c) => c.json({ error: "internal_error" }, 500);\n'],
   ["src/modules/diagrams/application/save.ts", 'logger.info("diagram_saved", { diagramId: diagram.id });\n'],
   ["src/platform/logger/logger.ts", "export const write = (line) => console.log(line);\n"],

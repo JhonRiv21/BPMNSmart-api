@@ -5,6 +5,7 @@ One English name per concept, for the code, the tables, the routes and the web. 
 | Name | In the interface | What it is |
 |---|---|---|
 | `diagram` | diagrama | A BPMN drawing with its title. The unit that is saved, shared and versioned. Not "file", "process" or "document" |
+| `content` | contenido | The binary state of the document of a diagram. The API keeps it without reading it |
 | `title` | título | The name a person gives a diagram |
 | `element` | elemento | Anything drawn in a diagram: a task, an event, a gateway, a flow, a pool |
 | `flow` | flujo | A line that connects two elements. Not "edge" or "connection" |
@@ -12,6 +13,7 @@ One English name per concept, for the code, the tables, the routes and the web. 
 | `room` | sala | The real-time meeting point of a diagram: whoever has it open is connected to its room |
 | `connection` | conexión | One open WebSocket to a room. A person with two tabs has two |
 | `user` | usuario | Someone who signed in |
+| `session` | sesión | The proof of who a user is: a token that Supabase Auth signs and the API checks on every request |
 | `guest` | invitado | Someone who came in through a share link without an account |
 | `owner` | dueño | The user a diagram belongs to |
 | `share link` | enlace | An address that gives access to a diagram. In code, `share` |

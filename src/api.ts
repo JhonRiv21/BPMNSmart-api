@@ -1,4 +1,5 @@
 import { createAuthModule, type AuthOptions } from "./modules/auth/auth.module.ts";
+import { createDiagramsModule } from "./modules/diagrams/diagrams.module.ts";
 import { createHealthModule } from "./modules/health/health.module.ts";
 import type { Database } from "./platform/db/database.ts";
 import { createApp, refuseOtherMethods } from "./platform/http/app.ts";
@@ -24,6 +25,7 @@ export function createApi({ auth: authOptions, database, enterRoom, logger, webO
   const app = createApp({ webOrigins, logger, identify: auth.identify, publicRoutes: PUBLIC_ROUTES });
   app.route("/", health.routes);
   app.route("/", auth.routes);
+  app.route("/", createDiagramsModule({ database }).routes);
   app.route("/", roomRoutes({ webOrigins, enter: enterRoom }));
   refuseOtherMethods(app);
   return { app, keepDatabaseActive: health.keepDatabaseActive };

@@ -14,7 +14,7 @@ const isTest = (path) => /(^|\/)test\//.test(path);
 const isProduct = (path) => path.startsWith("src/") && path.endsWith(".ts") && !isTest(path);
 
 // The module that owns each table: the only one that may name it, and only in its infrastructure/ folder.
-const TABLE_OWNERS = { diagrams: "diagrams" };
+const TABLE_OWNERS = { diagrams: "diagrams", diagram_contents: "diagrams" };
 
 const parse = (path, text) => ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
 
@@ -182,7 +182,7 @@ const RULES = [
           ([table, owner]) =>
             !path.startsWith(`src/modules/${owner}/infrastructure/`) &&
             new RegExp(
-              String.raw`(?:\b(?:from|join|update|into|table|only)\s+|,\s*|\bpublic"?\.)"?(?:public"?\.)?"?${table}\b`,
+              String.raw`(?:\b(?:from|join|update|into|table|only)\s+|,\s*|\b(?:public|bpmnsmart)"?\.)"?(?:\w+"?\.)?"?${table}\b`,
               "i",
             ).test(text),
         );
@@ -197,6 +197,10 @@ const RULES = [
         text: 'sql`insert into "public"."diagrams" (title) values (${t})`;',
       },
       {
+        path: "src/rooms/diagram-room.ts",
+        text: "sql`select content from bpmnsmart.diagram_contents where diagram_id = ${id}`;",
+      },
+      {
         path: "src/platform/db/report.ts",
         text: "sql`select count(*) from versions v join public.diagrams d on true`;",
       },
@@ -204,9 +208,53 @@ const RULES = [
     good: [
       {
         path: "src/modules/diagrams/infrastructure/repository.ts",
-        text: "sql`select title from diagrams where id = ${id}`;",
+        text: "sql`select title from diagrams where id = ${id} and owner_id = ${owner}`;",
       },
       { path: "src/modules/diagrams/http/routes.ts", text: 'const path = "/diagrams/{id}"; const tag = "diagrams";' },
+    ],
+  },
+  {
+    id: "F-007",
+    rule: "Every query on the tables of diagrams names the owner: `owner_id = ${…}`, or `owner_id` among what it inserts.",
+    why: "What is someone else's must not come back at all. The integration tests also try every route as another person.",
+    appliesTo: (path) => isProduct(path) && path.includes("/infrastructure/"),
+    check: (tree) =>
+      find(tree, (n) => {
+        const text = ts.isTaggedTemplateExpression(n.parent ?? n) || ts.isTemplateExpression(n) ? textOf(n) : null;
+        if (text === null || !/\b(?:from|join|update|into)\s+"?(?:\w+"?\.)?"?diagram(?:s|_contents)\b/i.test(text))
+          return false;
+        const code = text.replace(/--.*$/gm, "");
+        return !/\bowner_id\s*=\s*\$\{\}/.test(code) && !/\binsert\s+into\s+\S+\s*\([^)]*\bowner_id\b/i.test(code);
+      }),
+    bad: [
+      {
+        path: "src/modules/diagrams/infrastructure/r.ts",
+        text: "sql`select title from bpmnsmart.diagrams where id = ${id}`;",
+      },
+      { path: "src/modules/diagrams/infrastructure/r.ts", text: "sql`select id, owner_id from diagrams`;" },
+      {
+        path: "src/modules/diagrams/infrastructure/r.ts",
+        text: "sql`delete from diagram_contents where diagram_id = ${id}`;",
+      },
+      {
+        path: "src/modules/diagrams/infrastructure/r.ts",
+        text: "sql`update diagrams set title = ${title} where id = ${id} -- owner_id = ${owner}\n`;",
+      },
+      {
+        path: "src/modules/diagrams/infrastructure/r.ts",
+        text: "sql`insert into diagrams (id, title) values (${id}, ${t})`;",
+      },
+    ],
+    good: [
+      {
+        path: "src/modules/diagrams/infrastructure/r.ts",
+        text: "sql`select title from bpmnsmart.diagrams d where d.id = ${id} and d.owner_id = ${owner}`;",
+      },
+      {
+        path: "src/modules/diagrams/infrastructure/r.ts",
+        text: "sql`insert into diagrams (id, owner_id) values (${id}, ${o})`;",
+      },
+      { path: "src/modules/diagrams/infrastructure/r.ts", text: "sql`select pg_advisory_xact_lock(${key})`;" },
     ],
   },
   {
@@ -275,7 +323,7 @@ try {
 }
 for (const file of migrations)
   for (const [, table] of readFileSync(`${MIGRATIONS}/${file}`, "utf8").matchAll(
-    /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?(\w+)/gi,
+    /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?\w+"?\.)?"?(\w+)/gi,
   ))
     if (!(table in TABLE_OWNERS))
       errors.push(`${MIGRATIONS}/${file} F-005 the table ${table} has no owner: add it to TABLE_OWNERS`);

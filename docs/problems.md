@@ -2,7 +2,10 @@
 
 What got in the way, so nobody trips on it twice.
 
-- **`supabase start` starts Kong even with the API switched off**, on port 54321, which another project may hold. `supabase db start` brings only Postgres.
+- **`supabase start` starts Kong even with the API switched off**, on port 54321 unless the configuration gives another, which another project may hold. Now the API is on, with a port of ours.
+- **A run of the tests that takes minutes may be downloading images.** If Docker lost the one of Postgres (3 GB), it comes again; `logs/integration/supabase.log` shows it.
+- **Auth and the Data API keep dead connections after Postgres restarts**, and answer 500 or 503 for a while. The tests that come after one that switches it off wait in `onceItIsBack`.
+- **Hono answers a body that is not JSON by throwing**, and our error handler took it for a failure of ours: a 500. `src/platform/http/app.ts` tells them apart.
 - **The Supabase CLI publishes Postgres on every network interface**, with a password everyone knows. `scripts/lib/stack.mjs` creates a Docker network tied to 127.0.0.1 and passes it with `--network-id`. Starting the database by hand skips that.
 - **The runtime does not answer the close of a hibernating WebSocket**, whatever the compatibility date. Without `webSocketClose` in the room, whoever leaves waits for a timeout.
 - **`pg_stat_statements` groups queries by structure, not by text**: `select 1 as a` and `select 1 as b` are the same one, under the text of the first that ran.
@@ -24,6 +27,7 @@ The rules, the guard and the hooks are there for slips, not for someone who mean
 
 - The stop hook believes `logs/gate-last.json`: a session that writes that file by hand is let out.
 - The rules of `scripts/lint-findings.mjs` look at each expression where it is. A value that goes through a variable first (`const who = person.email`) gets past them.
+- F-007 only sees that a query names `owner_id = ${…}`, not that the value is the right one. The test of H20-07 goes over every route of the contract as another user, and does.
 - The guard reads the command as text. A script that reads `.dev.vars`, or a list of containers that starts with one of ours, gets past it.
 - An alias of git (`git config alias.c commit`, then `git c -n`) hides the command from the guard.
 - Without the private folder of the stories, as in CI, nothing notices that `progress/scenarios.json` was edited.

@@ -34,7 +34,7 @@ They need Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables 
 - `npm run scenarios:sync`: after the stories change. `npm run scenarios:check` compares.
 - On their own: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`. `npm run format` fixes the format.
 
-Ports: API 4920, local Postgres 4930. The tests take free ones on each run, so two copies of the repo can run the gate at once. The web uses 4910 and 4911.
+Ports: API 4920, local Postgres 4930, local Supabase (Auth and Data API) 4932. To get a session locally, sign up with an email and a password at `/auth/v1/signup` with the publishable key that `dev:up` prints. The tests take free ones on each run, so two copies of the repo can run the gate at once. The web uses 4910 and 4911.
 
 ## Structure
 
@@ -56,15 +56,17 @@ Tests of the code sit next to it, in `test/` folders, and run inside workerd wit
 2. **Only `src/platform/db` knows the Postgres client.** The production route from a Worker to Supabase is not decided, and changing it must touch one adapter.
 3. **SQL only in the `sql` template of the port**, where every value travels as a parameter.
 4. **A table is named only in `infrastructure/` of its module**, listed in `TABLE_OWNERS` of `scripts/lint-findings.mjs`. Who may see a diagram is decided in one place.
-5. **No error leaves with its detail.** Answers carry one of our codes; the log carries the class and the code of the error, through `describeError`.
-6. **The log never carries an email, a name, the content of a diagram or a token.** Log the id.
-7. **Every route is declared with its schema.** The contract comes from there and the web builds on it. Say so when it changes.
-8. **The room keeps nothing in memory**: it hibernates between messages. It never writes a row per change either; the free plan gives 100,000 a day.
-9. **10 ms of CPU per request** in the free plan. Mind what runs on every one.
-10. **The test comes from the scenario, before the code**, and then gets checked by breaking what it guards. When a scenario is built, add its key to `progress/built.json` and at the start of the test's name, like `[H00-04]`: the gate fails unless such a test ran and passed. It cannot tell a good test from an empty one with the right name: the audit of each block does. No coverage target.
-11. **A mistake that slipped through leaves a rule** in `scripts/lint-findings.mjs`, with its bad and good example.
-12. **No secret enters the repo.** Local values go in `.dev.vars`, which `npm run dev:up` writes. A key that was found is rotated, always.
-13. `progress/scenarios.json` and the contract are generated, never edited by hand.
+5. **A query on diagrams names the owner in the SQL**, and what belongs to someone else is a 404. Lint rule F-007 and the test of H20-07 check it.
+6. **Every route asks for a session** unless `PUBLIC_ROUTES` in `src/api.ts` names it. Spread `...privateRoute` and `...privateResponses()` in its declaration, and take the user with `userOf(c)`.
+7. **No error leaves with its detail.** Answers carry one of our codes; the log carries the class and the code of the error, through `describeError`.
+8. **The log never carries an email, a name, the content of a diagram or a token.** Log the id.
+9. **Every route is declared with its schema.** The contract comes from there and the web builds on it. Say so when it changes.
+10. **The room keeps nothing in memory**: it hibernates between messages. It never writes a row per change either; the free plan gives 100,000 a day.
+11. **10 ms of CPU per request** in the free plan. Mind what runs on every one.
+12. **The test comes from the scenario, before the code**, and then gets checked by breaking what it guards. When a scenario is built, add its key to `progress/built.json` and at the start of the test's name, like `[H00-04]`: the gate fails unless such a test ran and passed. It cannot tell a good test from an empty one with the right name: the audit of each block does. No coverage target.
+13. **A mistake that slipped through leaves a rule** in `scripts/lint-findings.mjs`, with its bad and good example.
+14. **No secret enters the repo.** Local values go in `.dev.vars`, which `npm run dev:up` writes. A key that was found is rotated, always.
+15. `progress/scenarios.json` and the contract are generated, never edited by hand.
 
 Comments only where the code does not explain itself.
 
