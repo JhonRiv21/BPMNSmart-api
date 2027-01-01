@@ -6,6 +6,8 @@ import type { Database } from "../src/platform/db/database.ts";
 import { createPostgresDatabase } from "../src/platform/db/postgres-database.ts";
 import { describeError } from "../src/platform/logger/logger.ts";
 import { DiagramRoom } from "../src/rooms/diagram-room.ts";
+import { createDoor } from "../src/rooms/door.ts";
+import type { RoomContents } from "../src/rooms/ports.ts";
 
 interface Env {
   ROOMS: DurableObjectNamespace<ProbeRoom>;
@@ -17,17 +19,42 @@ interface Env {
   JWKS: string;
 }
 
-// The room of the API, which also says which life of the object is answering: it changes when it has hibernated.
+// The room of the API, without a database behind. It also says which life of the object is answering, which changes when
+// it has hibernated, and writes in the log what each event found.
 export class ProbeRoom extends DiagramRoom {
+  protected override readonly contents: RoomContents = {
+    read: () => Promise.resolve(null),
+    save: () => Promise.resolve(new Date()),
+    remove: () => Promise.resolve(true),
+  };
   readonly #life = crypto.randomUUID();
+  #isFresh = true;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env as unknown as ApiEnv);
   }
 
   override webSocketMessage(sender: WebSocket, message: string | ArrayBuffer): void {
+    const isLong = typeof message !== "string" && message.byteLength > 1000;
+    const asksForAll = typeof message !== "string" && message.byteLength === 4;
+    this.#note(isLong ? "whole" : asksForAll ? "asked" : "change");
     if (message === "who") sender.send(this.#life);
     else super.webSocketMessage(sender, message);
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    this.#note("enter");
+    return super.fetch(request);
+  }
+
+  override async alarm(): Promise<void> {
+    this.#note("alarm");
+    await super.alarm();
+  }
+
+  #note(kind: string): void {
+    console.log(`probe ${this.ctx.id.name} ${kind} ${this.#isFresh ? "asleep" : "awake"}`);
+    this.#isFresh = false;
   }
 }
 
@@ -68,7 +95,15 @@ async function answer(request: Request, env: Env): Promise<Response> {
   const [, name = "", operation = ""] = pathname.split("/");
   const size = Number(searchParams.get("size") ?? 0);
   if (name === "nothing") return Response.json({ ok: true });
-  if (name === "room") return env.ROOMS.getByName(operation).fetch(request);
+  if (name === "room")
+    return createDoor(env.ROOMS).enter({
+      diagramId: operation,
+      ownerId: operation,
+      userId: operation,
+      ticketId: crypto.randomUUID(),
+      permission: "edit",
+      expiresAt: Date.now() + 60_000,
+    });
   if (name === "token") {
     verifier ??= createJwksVerifier({
       issuer: "https://issuer.invalid",

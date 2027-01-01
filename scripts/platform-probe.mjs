@@ -2,22 +2,25 @@
 // Which way from a Worker to Supabase works, and what each one costs on Cloudflare. It deploys a Worker of its own,
 // measures, deletes everything it created and writes docs/platform-probe.md, without any address or key.
 //   npm run platform:probe               on Cloudflare and the hosted project, with .env.platform and `wrangler login`
+//   npm run platform:probe -- --rooms    only what it costs a room to wake up: no database, no Hyperdrive
 //   npm run platform:probe -- --connections   only counts the connections that are open
 //   npm run platform:probe -- --local    a rehearsal against `npm run dev:up`: no account, no CPU, no report
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { eventReader, lineOf, PROBE, readPlatform, redact, secretsOf } from "./lib/platform.mjs";
 import { areOurs, connectionsOf, waitForRelease } from "./lib/connections.mjs";
 import { createDeployment } from "./lib/probe-deployment.mjs";
+import { roomTable, visitRooms } from "./lib/probe-rooms.mjs";
 import { addresses, DEV, freePort } from "./lib/stack.mjs";
 import { seconds } from "./lib/steps.mjs";
 
 const started = Date.now();
 const local = process.argv.includes("--local");
+const onlyRooms = process.argv.includes("--rooms");
 const DIR = "logs/platform";
 const CONFIG = path.join(DIR, "wrangler.json");
 const SECRETS = path.join(DIR, "secrets.json");
@@ -37,7 +40,7 @@ const stop = (text) => {
 mkdirSync(DIR, { recursive: true });
 let target;
 try {
-  target = local ? localTarget() : readPlatform(parseEnv(readFileSync(".env.platform", "utf8")));
+  if (!onlyRooms) target = local ? localTarget() : readPlatform(parseEnv(readFileSync(".env.platform", "utf8")));
 } catch (error) {
   stop(
     error.code === "ENOENT"
@@ -48,8 +51,11 @@ try {
   );
 }
 const secret = randomUUID();
-hidden = local ? [] : secretsOf(target, [secret]);
-const account = local ? "" : (parseEnv(readFileSync(".env.platform", "utf8")).CLOUDFLARE_ACCOUNT_ID?.trim() ?? "");
+hidden = target && !local ? secretsOf(target, [secret]) : [secret];
+const account =
+  local || !existsSync(".env.platform")
+    ? ""
+    : (parseEnv(readFileSync(".env.platform", "utf8")).CLOUDFLARE_ACCOUNT_ID?.trim() ?? "");
 
 function localTarget() {
   const { databaseUrl } = addresses(DEV);
@@ -102,7 +108,7 @@ const session = await new SignJWT({})
 const values = {
   PROBE_SECRET: secret,
   JWKS: JSON.stringify({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "probe", alg: "ES256" }] }),
-  POOLER_URL: target.transactionUrl,
+  ...(target ? { POOLER_URL: target.transactionUrl } : {}),
 };
 const config = {
   name: PROBE,
@@ -115,11 +121,12 @@ const config = {
 };
 
 async function startLocally() {
-  config.hyperdrive = ["SESSION", "DIRECT", "TRANSACTION"].map((origin) => ({
-    binding: `HYPERDRIVE_${origin}`,
-    id: origin.toLowerCase(),
-    localConnectionString: target.sessionUrl,
-  }));
+  if (target)
+    config.hyperdrive = ["SESSION", "DIRECT", "TRANSACTION"].map((origin) => ({
+      binding: `HYPERDRIVE_${origin}`,
+      id: origin.toLowerCase(),
+      localConnectionString: target.sessionUrl,
+    }));
   writeFileSync(CONFIG, JSON.stringify(config));
   writeFileSync(
     path.join(DIR, ".dev.vars"),
@@ -139,7 +146,8 @@ async function startLocally() {
     "--inspector-port",
     String(await freePort()),
   ];
-  children.push(spawn(WRANGLER, args, { detached: true, stdio: "ignore", env: environment }));
+  const log = openSync(path.join(DIR, "dev.log"), "w");
+  children.push(spawn(WRANGLER, args, { detached: true, stdio: ["ignore", log, log], env: environment }));
   return `http://127.0.0.1:${port}`;
 }
 
@@ -149,7 +157,7 @@ const deployment = createDeployment({
   configFile: CONFIG,
   values,
   secretsFile: SECRETS,
-  origins: { session: target.sessionUrl, direct: target.directUrl, transaction: target.transactionUrl },
+  origins: target ? { session: target.sessionUrl, direct: target.directUrl, transaction: target.transactionUrl } : {},
   say,
 });
 let leftovers = [];
@@ -184,6 +192,7 @@ process.on("exit", () => {
 
 // Cloudflare tells the CPU of each request only through its log, one JSON object after another.
 const cpuOf = new Map();
+const events = [];
 async function followLog() {
   const tail = spawn(WRANGLER, ["tail", PROBE, "--format", "json", "-c", CONFIG], {
     detached: true,
@@ -193,6 +202,7 @@ async function followLog() {
   children.push(tail);
   tail.on("error", (error) => say(`note  the log cannot be followed: ${error.code}`));
   const read = eventReader((event) => {
+    events.push(event);
     const url = event.event?.request?.url;
     const id = url && new URL(url).searchParams.get("id");
     if (id) cpuOf.set(id, { cpuMs: event.cpuTime, outcome: event.outcome });
@@ -243,37 +253,42 @@ async function measure(name, route, { times = 10, atOnce = false, ...options } =
 
 // Two connections to the same room, a silence long enough to hibernate, and then: is it another life of the object,
 // with the same sockets, and does it still relay?
-async function hibernation() {
-  const open = () =>
-    new Promise((resolve, reject) => {
-      const socket = new WebSocketWithHeaders(`${base.replace(/^http/, "ws")}/room/probe`, {
-        headers: { "x-probe-secret": secret },
-      });
-      socket.binaryType = "arraybuffer";
-      socket.once("open", () => resolve(socket));
-      socket.once("error", reject);
+const connect = (room) =>
+  new Promise((resolve, reject) => {
+    const socket = new WebSocketWithHeaders(`${base.replace(/^http/, "ws")}/room/${room}`, "bpmnsmart.v1", {
+      headers: { "x-probe-secret": secret },
     });
-  const next = (socket) =>
+    socket.binaryType = "arraybuffer";
+    socket.once("open", () => resolve(socket));
+    socket.once("error", reject);
+  });
+// The awareness of somebody with nothing to say: the one message a room passes on and does not keep.
+const AWARENESS = [1, 6, 1, 7, 1, 2, 123, 125];
+async function hibernation() {
+  const open = () => connect("00000000-0000-4000-8000-000000000000");
+  const next = (socket, isIt) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("no answer")), 15_000);
-      socket.once("message", (data, isBinary) => {
+      socket.on("message", (data, isBinary) => {
+        const message = isBinary ? new Uint8Array(data).join() : String(data);
+        if (!isIt(message, isBinary)) return;
         clearTimeout(timer);
-        resolve(isBinary ? new Uint8Array(data) : String(data));
+        resolve(message);
       });
     });
   try {
     const [a, b] = [await open(), await open()];
     const ask = async () => {
-      const answer = next(a);
+      const answer = next(a, (_message, isBinary) => !isBinary);
       a.send("who");
       return answer;
     };
     const before = await ask();
     await pause(IDLE_MS);
     const after = await ask();
-    const relayed = next(b);
-    a.send(new Uint8Array([4, 2]));
-    const works = (await relayed).join() === "4,2";
+    const relayed = next(b, (message) => message === AWARENESS.join());
+    a.send(new Uint8Array(AWARENESS));
+    const works = Boolean(await relayed);
     a.close();
     b.close();
     return `${before === after ? "**No.** The object stayed in memory" : "**Yes.** The object left memory and came back"} after ${IDLE_MS / 1000} s of silence; both connections ${works ? "were still open and relaying" : "stopped relaying"}.`;
@@ -291,12 +306,13 @@ const ROUTES = [
   ["pooler", "TCP → transaction pooler, `prepare: false`"],
 ];
 // Who else is connected does not matter in the rehearsal, and the tests have nobody to ask.
-const watches = !local && !process.env.PROBE_WRANGLER;
+const watches = !local && !onlyRooms && !process.env.PROBE_WRANGLER;
 const look = () => connectionsOf(target.transactionUrl);
 const releases = [];
 let finished = false;
 let before = { total: null, by: "" };
 let room = "";
+let visits = [];
 try {
   if (watches) before = await look();
   for (let attempt = 0; attempt < 60 && areOurs(before.by); attempt += 1) {
@@ -317,6 +333,21 @@ try {
   say(`ok    the probe answers (${seconds(Date.now() - started)})`);
   if (!local) await followLog();
 
+  if (onlyRooms) {
+    say("note  the rooms have to fall asleep several times: some 4 minutes");
+    visits = await visitRooms(connect);
+    for (const visit of visits) say(`ok    ${visit}`);
+    if (!local) await pause(15_000);
+    finished = local || events.length > 0;
+  } else await measureRoutes();
+} catch (error) {
+  say(`ERROR ${error.message}`);
+} finally {
+  await cleanUp();
+  sayWhatIsLeft();
+}
+
+async function measureRoutes() {
   // The room waits on its own while the rest is measured.
   const waiting = hibernation();
   await measure("Nothing: the cost of answering", "nothing");
@@ -352,11 +383,34 @@ try {
   finished = answered.length > 0;
   if (!finished)
     say("ERROR no way to the database worked: there is no report, and what was measured is only shown here");
-} catch (error) {
-  say(`ERROR ${error.message}`);
-} finally {
-  await cleanUp();
-  sayWhatIsLeft();
+}
+
+// The rooms on their own: another report, and nothing of the rest.
+function reportRooms() {
+  const table = roomTable(events);
+  say(table);
+  if (finished && !local)
+    writeFileSync(
+      "docs/platform-rooms.md",
+      redact(
+        `# Platform probe: what it costs a room to wake up
+
+What \`npm run platform:probe -- --rooms\` measured on Cloudflare (free plan) with the room of the API and no database behind, on ${new Date().toISOString().slice(0, 10)}. Generated: run it again instead of editing it.
+
+The documents are made of small objects, like a diagram. "Asleep" means that the object had left memory, so the event also paid for loading the document. "CPU" is what Cloudflare reported for that event. What encoding and saving cost is in the rows of the alarm.
+
+${table}
+
+${visits.map((visit) => `- ${visit}.`).join("\n")}
+
+## What was left behind
+
+${leftovers.length === 0 ? "Nothing: the Worker was deleted with its rooms." : leftovers.join("\n")}
+`,
+        hidden,
+      ),
+    );
+  end("docs/platform-rooms.md");
 }
 
 for (const { calls } of results)
@@ -365,6 +419,7 @@ for (const { calls } of results)
     if (typeof seen?.cpuMs === "number") c.cpuMs = seen.cpuMs;
     if (seen && seen.outcome !== "ok") c.error = [c.error, seen.outcome].filter(Boolean).join(" ");
   }
+if (onlyRooms) reportRooms();
 const table = ["| What | Answered | Database, ms | CPU, ms |", "|---|---|---|---|", ...results.map(lineOf)].join("\n");
 say(table);
 say(`Hibernation: ${room}`);
@@ -403,8 +458,12 @@ ${leftovers.length === 0 ? "Nothing: the Worker and the Hyperdrive configuration
 `;
   writeFileSync("docs/platform-probe.md", redact(report, hidden));
 }
-rmSync(path.join(DIR, ".dev.vars"), { force: true });
-console.log(
-  `${finished && leftovers.length === 0 ? "ok   " : "ERROR"} platform:probe${finished && !local ? " → docs/platform-probe.md" : ""} (${seconds(Date.now() - started)})`,
-);
-process.exit(finished && leftovers.length === 0 ? 0 : 1);
+end("docs/platform-probe.md");
+
+function end(report) {
+  rmSync(path.join(DIR, ".dev.vars"), { force: true });
+  const isGood = finished && leftovers.length === 0;
+  const where = finished && !local ? ` → ${report}` : "";
+  console.log(`${isGood ? "ok   " : "ERROR"} platform:probe${where} (${seconds(Date.now() - started)})`);
+  process.exit(isGood ? 0 : 1);
+}

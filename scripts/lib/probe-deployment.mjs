@@ -89,6 +89,7 @@ export function createDeployment({ wrangler, config, configFile, values, secrets
 
   // The ones that could be created, as bindings. What fails is said, and the rest is still measured.
   async function createHyperdrives() {
+    if (Object.keys(origins).length === 0) return [];
     const before = await send("hyperdrive", "list");
     if (!before.ok || !configurationsIn(before.text)) {
       const why = before.ok ? "its list is not the table we know" : firstError(before.text);
