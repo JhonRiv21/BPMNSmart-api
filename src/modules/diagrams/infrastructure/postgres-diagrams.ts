@@ -1,5 +1,6 @@
-import type { Database } from "../../../platform/db/database.ts";
+import { ValueRefusedError, type Database } from "../../../platform/db/database.ts";
 import type { Diagram } from "../domain/diagram.ts";
+import type { DiagramContents } from "../ports/diagram-contents.ts";
 import type { DiagramRepository } from "../ports/diagram-repository.ts";
 
 interface Row {
@@ -67,37 +68,46 @@ export const createPostgresDiagrams = (database: Database): DiagramRepository =>
           returning id, title, created_at, updated_at`,
       ),
     ),
+});
 
-  saveContent: async (ownerId, id, content) =>
-    first(
-      await database.use(
-        (sql) => sql<Row>`
-          with own as (
-            update bpmnsmart.diagrams set updated_at = now()
-            where id = ${id} and owner_id = ${ownerId}
-            returning id, title, created_at, updated_at
-          ), saved as (
-            insert into bpmnsmart.diagram_contents (diagram_id, content)
-            select id, ${content} from own
-            on conflict (diagram_id) do update set content = excluded.content
-          )
-          select id, title, created_at, updated_at from own`,
-      ),
-    ),
+// The same, for the content. Only the room of the diagram uses it.
+export const createPostgresContents = (database: Database): DiagramContents => ({
+  save: async ({ ownerId, diagramId }, content) => {
+    const saved = database.use(
+      (sql) => sql<{ updated_at: Date }>`
+        with own as (
+          update bpmnsmart.diagrams set updated_at = now()
+          where id = ${diagramId} and owner_id = ${ownerId}
+          returning id, updated_at
+        ), saved as (
+          insert into bpmnsmart.diagram_contents (diagram_id, content)
+          select id, ${content} from own
+          on conflict (diagram_id) do update set content = excluded.content
+        )
+        select updated_at from own`,
+    );
+    try {
+      return (await saved)[0]?.updated_at;
+    } catch (error) {
+      if (error instanceof ValueRefusedError) return "refused";
+      throw error;
+    }
+  },
 
-  readContent: async (ownerId, id) => {
+  read: async ({ ownerId, diagramId }) => {
     const [row] = await database.use(
       (sql) => sql<{ content: Uint8Array | null }>`
         select c.content from bpmnsmart.diagrams d left join bpmnsmart.diagram_contents c on c.diagram_id = d.id
-        where d.id = ${id} and d.owner_id = ${ownerId}`,
+        where d.id = ${diagramId} and d.owner_id = ${ownerId}`,
     );
-    return row;
+    // The driver gives a Buffer, which the storage of the room would not give back as it was.
+    return row && (row.content ? new Uint8Array(row.content) : null);
   },
 
-  remove: async (ownerId, id) => {
+  remove: async ({ ownerId, diagramId }) => {
     const rows = await database.use(
       (sql) => sql<{ id: string }>`
-        delete from bpmnsmart.diagrams where id = ${id} and owner_id = ${ownerId} returning id`,
+        delete from bpmnsmart.diagrams where id = ${diagramId} and owner_id = ${ownerId} returning id`,
     );
     return rows.length > 0;
   },

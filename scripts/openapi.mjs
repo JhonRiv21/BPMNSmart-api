@@ -1,20 +1,21 @@
 #!/usr/bin/env node
-// The contract the web copies, built from the declared routes.
-//   openapi.mjs generate → writes docs/openapi/api.openapi.json
-//   openapi.mjs check    → fails when the file is not what the routes say
+// The contract the web copies: the routes, and the numbers of the protocol of a room.
+//   openapi.mjs generate → writes docs/openapi/api.openapi.json and docs/room-protocol.json
+//   openapi.mjs check    → fails when one of them is not what the code says
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createApi, PUBLIC_ROUTES } from "../src/api.ts";
 import { SESSION } from "../src/platform/http/errors.ts";
+import { roomProtocol } from "../src/rooms/protocol.ts";
 
 const started = Date.now();
-const FILE = "docs/openapi/api.openapi.json";
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const unused = () => Promise.reject(new Error("the contract is built without answering any request"));
 const { app } = createApi({
   auth: { issuer: "https://issuer.invalid", audience: "none" },
   database: { use: unused, transaction: unused },
-  enterRoom: unused,
+  rooms: { enter: unused, read: unused, save: unused, remove: unused },
+  ticketSecrets: [],
   logger: { info: () => undefined, error: () => undefined },
   webOrigins: [],
 });
@@ -32,7 +33,10 @@ const contract = app.getOpenAPI31Document({
     description: 'Every error is `{ "error": "<code>" }`. A path that is not listed here answers 404 `not_found`.',
   },
 });
-const text = `${JSON.stringify(contract, null, 2)}\n`;
+const FILES = Object.entries({
+  "docs/openapi/api.openapi.json": contract,
+  "docs/room-protocol.json": roomProtocol(),
+}).map(([file, content]) => ({ file, text: `${JSON.stringify(content, null, 2)}\n` }));
 const took = () => `(${((Date.now() - started) / 1000).toFixed(1)}s)`;
 
 // A route added without its schema works and would be missing here: the contract must name every one.
@@ -76,13 +80,15 @@ if (wrong.length > 0) {
 }
 
 if (process.argv[2] === "check") {
-  if (!existsSync(FILE) || readFileSync(FILE, "utf8") !== text) {
-    console.log(`ERROR openapi: ${FILE} is not what the routes say; run npm run openapi:generate ${took()}`);
-    process.exit(1);
-  }
-  console.log(`openapi: the contract matches the ${declared.size} routes ${took()}`);
+  const old = FILES.filter(({ file, text }) => !existsSync(file) || readFileSync(file, "utf8") !== text);
+  for (const { file } of old)
+    console.log(`ERROR openapi: ${file} is not what the code says; run npm run openapi:generate ${took()}`);
+  if (old.length > 0) process.exit(1);
+  console.log(`openapi: the contract matches the ${declared.size} routes and the protocol of the room ${took()}`);
 } else {
-  mkdirSync(path.dirname(FILE), { recursive: true });
-  writeFileSync(FILE, text);
-  console.log(`openapi: ${declared.size} routes → ${FILE} ${took()}`);
+  for (const { file, text } of FILES) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+  console.log(`openapi: ${declared.size} routes → ${FILES.map(({ file }) => file).join(", ")} ${took()}`);
 }

@@ -101,3 +101,26 @@ it("the log is read whole however it is cut", () => {
     }`);
   expect(out.trim().split("\n")).toEqual(["1,2,3", "1,2,3", "1,2,3"]);
 });
+
+it("what the rooms cost is told by size and by whether they were asleep", () => {
+  const repo = tempRepo(["scripts/lib"]);
+  const event = (line: string, cpuTime: number, outcome = "ok") => ({ logs: [{ message: [line] }], cpuTime, outcome });
+  const room = (kilobytes: number) => `00000000-0000-4000-8000-${String(kilobytes).padStart(12, "0")}`;
+  const events = [
+    event(`probe ${room(2000)} change asleep`, 130),
+    event(`probe ${room(2000)} change asleep`, 90, "exceededCpu"),
+    event(`probe ${room(50)} alarm awake`, 2),
+    event("something else", 900),
+    { cpuTime: 800, outcome: "ok" },
+  ];
+  repo.write(
+    "run.mjs",
+    `import { roomTable } from "./scripts/lib/probe-rooms.mjs"; console.log(roomTable(${JSON.stringify(events)}));`,
+  );
+  const { out } = run(repo.dir, "node", ["run.mjs"]);
+  repo.remove();
+  expect(out.trim().split("\n").slice(2)).toEqual([
+    "| 50 KB | Time to save, and it was awake | 1 | 2 / 2 | — |",
+    "| 2000 KB | A small change, and the room was asleep | 2 | 110 / 130 | exceededCpu |",
+  ]);
+});

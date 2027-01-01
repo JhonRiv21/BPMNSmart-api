@@ -17,6 +17,7 @@ export default defineConfig({
                 AUTH_ISSUER: "http://127.0.0.1:1/auth/v1",
                 DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
                 PREPARED_STATEMENTS: "true",
+                ROOM_TICKET_SECRET: "only-for-the-tests-and-long-enough",
                 WEB_ORIGINS: "http://127.0.0.1:4910,http://127.0.0.1:4911",
               },
             },

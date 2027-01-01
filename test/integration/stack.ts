@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { createTestHarness } from "wrangler";
+import { documentWith, listen } from "../../src/rooms/test/yjs-client.ts";
 
 const required = (name: `TEST_${"DATABASE_URL" | "DATABASE_CONTAINER" | "SUPABASE_URL" | "PUBLISHABLE_KEY"}`) => {
   const value = process.env[name];
@@ -21,7 +22,7 @@ export async function startWorker({ DATABASE_URL = databaseUrl, ...variables }: 
     workers: [
       {
         configPath: "./wrangler.jsonc",
-        secrets: { DATABASE_URL },
+        secrets: { DATABASE_URL, ROOM_TICKET_SECRET: "only-for-the-tests-and-long-enough" },
         vars: {
           AUTH_ISSUER: `${supabaseUrl}/auth/v1`,
           AUTH_AUDIENCE: "authenticated",
@@ -85,6 +86,23 @@ export const as =
     } as RequestInit);
   };
 
+// Enters the room of a diagram as a browser does: with a ticket of its own, in the subprotocol.
+export async function enterRoom(url: URL, call: Call, diagramId: string) {
+  const { ticket } = (await (await call("POST", `/diagrams/${diagramId}/room-ticket`)).json()) as { ticket: string };
+  return connectWith(url, diagramId, ticket);
+}
+export async function connectWith(url: URL, diagramId: string, ticket: string) {
+  const address = new URL(`/rooms/${diagramId}`, url);
+  address.protocol = "ws:";
+  const socket = new WebSocket(address, ["bpmnsmart.v1", `ticket.${ticket}`]);
+  const connection = listen(socket as unknown as Parameters<typeof listen>[0]);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve);
+    socket.addEventListener("error", () => reject(new Error("the connection was refused")));
+  });
+  return connection;
+}
+
 interface Operation {
   security?: object[];
   requestBody?: { content: Record<string, object> };
@@ -98,7 +116,12 @@ export const PRIVATE_ROUTES = Object.entries(contract.paths).flatMap(([path, met
     .filter(([, { security }]) => security)
     .map(([method, { requestBody }]) => {
       const type = Object.keys(requestBody?.content ?? {})[0];
-      const body = type === undefined ? undefined : type.endsWith("json") ? { title: "Mine now" } : new Uint8Array([9]);
+      const body =
+        type === undefined
+          ? undefined
+          : type.endsWith("json")
+            ? { title: "Mine now" }
+            : documentWith({ stolen: "yes" });
       return { method: method.toUpperCase(), path, body };
     }),
 );

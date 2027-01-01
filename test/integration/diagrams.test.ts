@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { contentOf, decoded, documentWith } from "../../src/rooms/test/yjs-client.ts";
+import * as Y from "yjs";
 import { as, PRIVATE_ROUTES, query, signUp, startWorker, type Call, type Person } from "./stack.ts";
 
 interface Diagram {
@@ -81,16 +83,17 @@ describe("creating", () => {
 
 describe("using", () => {
   it.each(["true", "false"])(
-    "[H20-02] what is saved comes back byte by byte, with PREPARED_STATEMENTS=%s",
+    "[H20-02] what is saved comes back whole, with PREPARED_STATEMENTS=%s",
     async (PREPARED_STATEMENTS) => {
       const other = await startWorker({ PREPARED_STATEMENTS });
       try {
         const call = as(other.url, ana.token);
         const diagram = await created({ title: "Purchase" }, call);
         const path = `/diagrams/${diagram.id}/content`;
-        const everyByte = Uint8Array.from({ length: 256 }, (_, i) => i);
-        for (const content of [everyByte, new Uint8Array([0, 0])]) {
-          const saved = await call("PUT", path, content);
+        const mine = new Y.Doc();
+        for (const name of ["first", "Ñandú 🧩"]) {
+          mine.getMap("elements").set(name, "x".repeat(300));
+          const saved = await call("PUT", path, new Uint8Array(Y.encodeStateAsUpdate(mine)));
           expect(saved.status).toBe(200);
           expect(Date.parse((await read<Diagram>(saved)).updatedAt)).toBeGreaterThan(Date.parse(diagram.updatedAt));
           const response = await call("GET", path);
@@ -98,7 +101,10 @@ describe("using", () => {
           expect(response.headers.get("content-type")).toBe("application/octet-stream");
           expect(response.headers.get("x-content-type-options")).toBe("nosniff");
           expect(response.headers.get("cache-control")).toBe("no-store");
-          expect(await bytesOf(response)).toEqual(content);
+          const copy = new Y.Doc();
+          Y.applyUpdate(copy, await bytesOf(response));
+          expect(Y.encodeStateAsUpdate(copy)).toEqual(Y.encodeStateAsUpdate(mine));
+          expect(contentOf(copy)).toHaveProperty([name]);
         }
       } finally {
         await other.server.close();
@@ -116,7 +122,7 @@ describe("using", () => {
     ];
     const titles = async () => (await listed(call)).map((d) => d.title);
     expect(await titles()).toEqual(["c", "b", "a"]);
-    await call("PUT", `/diagrams/${a.id}/content`, new Uint8Array([1]));
+    await call("PUT", `/diagrams/${a.id}/content`, documentWith({ a: "1" }));
     expect(await titles()).toEqual(["a", "c", "b"]);
     await call("PATCH", `/diagrams/${b.id}`, { title: "b2" });
     expect(await titles()).toEqual(["b2", "a", "c"]);
@@ -145,7 +151,7 @@ describe("using", () => {
 
   it("[H20-12] deleting leaves neither the diagram nor its content in the database", async () => {
     const { id } = await created();
-    await api("PUT", `/diagrams/${id}/content`, new Uint8Array([1, 2, 3]));
+    await api("PUT", `/diagrams/${id}/content`, documentWith({ a: "1" }));
     const rows = () =>
       query(
         `select 'diagram' as what from bpmnsmart.diagrams where id = '${id}'
@@ -162,7 +168,7 @@ describe("who may", () => {
   it("[H20-07] to anyone else, a diagram does not exist, and nothing they try touches it", async () => {
     const mine = await created({ title: "Mine" });
     const path = `/diagrams/${mine.id}`;
-    const content = new Uint8Array([4, 2]);
+    const content = documentWith({ task: "mine" });
     const saved = await read<Diagram>(api("PUT", `${path}/content`, content));
 
     const other = await newcomer();
@@ -174,6 +180,7 @@ describe("who may", () => {
         "PUT /diagrams/{diagramId}/content",
         "PATCH /diagrams/{diagramId}",
         "DELETE /diagrams/{diagramId}",
+        "POST /diagrams/{diagramId}/room-ticket",
       ]),
     );
     for (const route of routes) {
@@ -208,7 +215,7 @@ describe("limits", () => {
   it("[H20-09] what is over a limit is refused with its code, and what was saved stays", async () => {
     const diagram = await created({ title: "Purchase" });
     const path = `/diagrams/${diagram.id}`;
-    const saved = await read<Diagram>(api("PUT", `${path}/content`, new Uint8Array([1])));
+    const saved = await read<Diagram>(api("PUT", `${path}/content`, documentWith({ a: "1" })));
 
     const tooLarge = [413, { error: "content_too_large" }];
     expect(await errorOf(await api("PUT", `${path}/content`, inPieces(MAX + 1)))).toEqual(tooLarge);
@@ -219,13 +226,26 @@ describe("limits", () => {
       expect(await errorOf(await api(method, route.replace("{diagramId}", "not-an-id"), body))).toEqual(invalid);
 
     expect(await read(api("GET", path))).toEqual(saved);
-    expect(await bytesOf(await api("GET", `${path}/content`))).toEqual(new Uint8Array([1]));
+    expect(decoded(await bytesOf(await api("GET", `${path}/content`)))).toEqual({ a: "1" });
   });
 
   it("the very limit is taken", async () => {
     const { id } = await created({ title: "🧩".repeat(120) });
-    expect((await api("PUT", `/diagrams/${id}/content`, inPieces(MAX))).status).toBe(200);
-    expect(await bytesOf(await api("GET", `/diagrams/${id}/content`))).toEqual(new Uint8Array(MAX).fill(7));
+    const weighing = (size: number) => {
+      const doc = new Y.Doc();
+      doc.clientID = 1; // at random, it would take more or fewer bytes
+      doc.getMap("elements").set("big", "x".repeat(size));
+      return new Uint8Array(Y.encodeStateAsUpdate(doc));
+    };
+    const near = MAX - 100; // MAX itself takes one more byte to write its length
+    const whole = weighing(MAX - (weighing(near).byteLength - near));
+    expect(whole.byteLength).toBe(MAX);
+    expect((await api("PUT", `/diagrams/${id}/content`, whole)).status).toBe(200);
+    expect((await bytesOf(await api("GET", `/diagrams/${id}/content`))).byteLength).toBe(MAX);
+    // Small on its own, and too much with what there is.
+    const more = await api("PUT", `/diagrams/${id}/content`, documentWith({ more: "y" }));
+    expect(await errorOf(more)).toEqual([413, { error: "content_too_large" }]);
+    expect((await bytesOf(await api("GET", `/diagrams/${id}/content`))).byteLength).toBe(MAX);
   });
 
   it("a title is kept in its composed form, and that is what is counted", async () => {
@@ -305,6 +325,7 @@ describe("limits", () => {
     ["a form", 415, "text/plain", "title=x", "PATCH"],
     ["a huge JSON", 413, "application/json", `{"title":"x","more":"${"y".repeat(20_000)}"}`, "PATCH"],
     ["a content without bytes", 400, "application/octet-stream", undefined, "PUT"],
+    ["a content that is not a document", 400, "application/octet-stream", "hello", "PUT"],
     ["a content that says it is a page", 415, "text/html", "<html>", "PUT"],
   ])("%s answers %i and changes nothing", async (_what, status, type, body, method) => {
     const diagram = await created({ title: "Purchase" });

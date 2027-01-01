@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { DatabaseUnavailableError, type Database, type Sql, type SqlValue } from "./database.ts";
+import { DatabaseUnavailableError, ValueRefusedError, type Database, type Sql, type SqlValue } from "./database.ts";
 
 const TIMEOUT_SECONDS = 3;
 
@@ -24,7 +24,8 @@ export function createPostgresDatabase({ url, preparedStatements }: PostgresOpti
     try {
       return await work(client);
     } catch (error) {
-      throw isUnavailable(error) ? new DatabaseUnavailableError(codeOf(error)) : error;
+      if (isUnavailable(error)) throw new DatabaseUnavailableError(codeOf(error));
+      throw isRefused(error) ? new ValueRefusedError(codeOf(error)) : error;
     } finally {
       await client.end({ timeout: 1 });
     }
@@ -57,6 +58,10 @@ const codeOf = (error: unknown) =>
 // name, resources and shutdown.
 const SERVER_STATE = /^(?:08|28|3D|53|57P)/;
 const CLIENT_STATE = /^(?:CONNECT|CONNECTION_|QUERY_TIMEOUT|ECONN|ENOTFOUND|ETIMEDOUT|TLS_)/;
+
+// A value out of range or of the wrong kind, or one that a check of the table does not let through.
+const VALUE_STATE = /^(?:22|23502$|23514$)/;
+const isRefused = (error: unknown) => error instanceof postgres.PostgresError && VALUE_STATE.test(codeOf(error));
 
 function isUnavailable(error: unknown): boolean {
   if (error instanceof postgres.PostgresError) return SERVER_STATE.test(codeOf(error));

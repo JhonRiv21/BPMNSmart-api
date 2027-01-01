@@ -19,6 +19,7 @@ A block is done when `npm run gate` is green after the last change and `progress
 | What was done, what did not work, what is next | `progress/worklog.md` |
 | Scenarios marked as built | `progress/built.json` |
 | Decisions and their reasons | `docs/decisions.md` |
+| What a client and a room say to each other: part of the contract | `docs/room-protocol.md`, and for programs `docs/room-protocol.json` |
 | What got in the way | `docs/problems.md` |
 | One name per concept: check it before naming anything | `docs/glossary.md` |
 
@@ -31,9 +32,9 @@ They need Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables 
 - For the tests of another repo, such as the web: `npm run -s stack:up -- --name <name> --web-origin <origin>` brings up the real API over a Supabase of its own, born empty, on free ports. It prints one line of JSON (`apiUrl`, `supabaseUrl`, `publishableKey`), which also stays in `logs/stacks/<name>/stack.json`; errors go to the error output. `npm run stack:down -- --name <name>` removes it with its data. `npm run stack:seed -- --name <name> --owner <user id> --diagrams <n>` gives somebody diagrams. Several live together, and none touches the one of `npm run dev:up`.
 - `npm run gate:quick`: all that needs no container. Under 2 minutes.
 - `npm run gate`: everything. Under 10 minutes.
-- `npm run openapi:generate`: after changing a route. `npm run openapi:check` compares.
+- `npm run openapi:generate`: after changing a route or a number of the protocol of a room. It writes the two files the web copies. `npm run openapi:check` compares.
 - `npm run scenarios:sync`: after the stories change. `npm run scenarios:check` compares.
-- `npm run platform:probe`: **the owner runs it or asks for it**. It deploys a Worker of its own on Cloudflare, measures the ways to Supabase, deletes everything and leaves its report in `docs/`. With `-- --local` it rehearses against `dev:up`, without an account. Nobody but its owner opens `.env.platform`.
+- `npm run platform:probe`: **the owner runs it or asks for it**. It deploys a Worker of its own on Cloudflare, measures the ways to Supabase, deletes everything and leaves its report in `docs/`. With `-- --rooms` it only measures what it costs a room to wake up, without a database. With `-- --local` it rehearses against `dev:up`, without an account. Nobody but its owner opens `.env.platform`.
 - On their own: `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run build`. `npm run format` fixes the format.
 
 Ports: API 4920, local Postgres 4930, local Supabase (Auth and Data API) 4932. To get a session locally, sign up with an email and a password at `/auth/v1/signup` with the publishable key that `dev:up` prints. The tests take free ones on each run, so two copies of the repo can run the gate at once. The web uses 4910 and 4911.
@@ -45,7 +46,7 @@ src/index.ts           entry of the Worker: hands the real dependencies over
 src/api.ts             mounts the modules on those dependencies; also used to build the contract
 src/platform/          cross-cutting, no business logic: config, db, http, logger
 src/modules/<m>/       domain · application · ports · infrastructure · http + <m>.module.ts
-src/rooms/             the Durable Object and its route
+src/rooms/             the Durable Object, its routes, its tickets and the only door to it
 probe/                 the throwaway Worker of `platform:probe`
 supabase/migrations/   SQL, one file per change, never edited once merged
 test/                  harness: boundaries, rules, guards, gate; test/git-hooks; test/integration
@@ -64,7 +65,7 @@ Tests of the code sit next to it, in `test/` folders, and run inside workerd wit
 7. **No error leaves with its detail.** Answers carry one of our codes; the log carries the class and the code of the error, through `describeError`.
 8. **The log never carries an email, a name, the content of a diagram or a token.** Log the id.
 9. **Every route is declared with its schema.** The contract comes from there and the web builds on it. Say so when it changes.
-10. **The room keeps nothing in memory**: it hibernates between messages. It never writes a row per change either; the free plan gives 100,000 a day.
+10. **A room sleeps whenever it can, and loses its memory when it does.** What has to survive is in its storage, which only `room-store.ts` touches (F-009), in batches. Later is an alarm, never a timer: the free plan gives 28 hours of awake rooms a day to everybody together (D30). Only `door.ts` reaches a room (F-008).
 11. **10 ms of CPU per request** in the free plan. Mind what runs on every one.
 12. **The test comes from the scenario, before the code**, and then gets checked by breaking what it guards. When a scenario is built, add its key to `progress/built.json` and at the start of the test's name, like `[H00-04]`: the gate fails unless such a test ran and passed. It cannot tell a good test from an empty one with the right name: the audit of each block does. No coverage target.
 13. **A mistake that slipped through leaves a rule** in `scripts/lint-findings.mjs`, with its bad and good example.

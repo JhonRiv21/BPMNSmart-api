@@ -19,6 +19,12 @@ What got in the way, so nobody trips on it twice.
 - **npm cannot say what to do about a wrong Node.** With `engine-strict` its error only lists versions, and `ignore-scripts` leaves no place for ours. So `npm ci` warns and goes on, and `scripts/lib/node-version.mjs` stops every command with the way out.
 - **Cloudflare hides from its log whatever looks like a long identifier in an address**, a UUID included. The platform probe numbers its requests `c1`, `c2`…
 - **A deleted Hyperdrive configuration keeps its connections to Postgres for a while**: about 20 minutes the one time it was followed to the end (`docs/platform-notes.md`). Over the session pooler of a free project, which has 15 places, creating another one meanwhile fails with `EMAXCONNSESSION`. `npm run platform:probe -- --connections` counts them.
+- **Yjs keeps aside, without telling, a change that depends on another that has not arrived**: no `update` event. Whoever only writes what the event brings loses it. And it changes what is pending inside the same object, so the bytes have to be compared, not the object. `src/rooms/room-document.ts` looks at both.
+- **A Yjs document may grow by more than the change weighs**: taking one letter out of a long text cuts it in three. Adding up the bytes of the changes says less than the truth.
+- **Yjs reads whatever starts with two zeros as an empty document**, without complaining about the rest.
+- **Locally, a socket that can hibernate and whose client never sent anything closes late.** Some 10 seconds, and a Worker of twenty lines does it too. On Cloudflare it took 138 ms, the one time it was measured (`docs/platform-rooms.md`).
+- **`applyUpdate` of Yjs may fail half way**, with part of the change already in the document. After an error the document is read again from the storage.
+- **The tests cannot take the memory of a room away while it has a write pending**: `evictDurableObject` waits for the timer.
 - **`wrangler hyperdrive create` only takes the address of the database as an argument**, so while the platform probe runs it, other programs of the same machine can see it in the list of processes. It is never printed or logged.
 - **`POST /diagrams` with the `id` of someone else's diagram answers 404, and with a free one, 201.** Whoever already holds a UUID can learn that it is taken, and nothing else. It was asked for that way: the alternative is to change the id the client chose.
 - **`CONNECT` gets a 500 in plain text from the runtime**, before the Worker. It carries no detail.

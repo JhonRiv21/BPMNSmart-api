@@ -50,6 +50,22 @@ function calleeName(node) {
   const callee = node.expression;
   return ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : null;
 }
+// What the runtime calls on its own, for sockets that are already inside.
+const ROOM_EVENTS = new Set(["webSocketMessage", "webSocketClose", "webSocketError", "alarm"]);
+// Called, and nobody looks at what it says.
+function isIgnored({ parent }) {
+  if (ts.isAwaitExpression(parent) || ts.isVoidExpression(parent) || ts.isParenthesizedExpression(parent))
+    return isIgnored(parent);
+  return ts.isExpressionStatement(parent);
+}
+// Something that can be called on a room from outside and does not check whose diagram it is.
+const isUncheckedWayIn = (node) =>
+  (ts.isMethodDeclaration(node) ||
+    ts.isAccessor(node) ||
+    (ts.isPropertyDeclaration(node) && node.initializer && ts.isArrowFunction(node.initializer))) &&
+  ts.isIdentifier(node.name) &&
+  !ROOM_EVENTS.has(node.name.text) &&
+  find(node, (inner) => ["#open", "#isOf"].includes(calleeName(inner)) && !isIgnored(inner)).length === 0;
 const isLoggerCall = (node) =>
   ts.isCallExpression(node) &&
   ts.isPropertyAccessExpression(node.expression) &&
@@ -256,6 +272,71 @@ const RULES = [
       },
       { path: "src/modules/diagrams/infrastructure/r.ts", text: "sql`select pg_advisory_xact_lock(${key})`;" },
     ],
+  },
+  {
+    id: "F-008",
+    rule: "A room is only reached through src/rooms/door.ts, which asks for a checked ticket or a diagram already found, and the room checks again whose it is.",
+    why: "Any other way to the object would let in, or wake up, somebody nobody checked.",
+    appliesTo: (path) => isProduct(path) && path !== "src/rooms/door.ts",
+    check: (tree, path) =>
+      find(
+        tree,
+        (n) =>
+          (path === "src/rooms/diagram-room.ts" && isUncheckedWayIn(n)) ||
+          (ts.isIdentifier(n) && /^(?:getByName|idFromName|idFromString|newUniqueId|getExisting)$/.test(n.text)) ||
+          (ts.isIdentifier(n) &&
+            n.text === "ROOMS" &&
+            !ts.isPropertySignature(n.parent) &&
+            !(ts.isCallExpression(n.parent.parent) && calleeName(n.parent.parent) === "createDoor")),
+      ),
+    bad: [
+      "env.ROOMS.getByName(id).fetch(request);",
+      "const rooms = env.ROOMS;",
+      "const { ROOMS } = env;",
+      "namespace.get(namespace.idFromName(id));",
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { async peek(diagram) { return this.#doc().encode(); } }",
+      },
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { async peek(diagram) { await this.#open(diagram); return this.#doc().encode(); } }",
+      },
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { get everything() { return this.#doc().encode(); } }",
+      },
+    ],
+    good: [
+      "const rooms = createDoor(env.ROOMS);",
+      "interface Env { ROOMS: DurableObjectNamespace<DiagramRoom> }",
+      { path: "src/rooms/door.ts", text: "namespace.getByName(pass.diagramId).read(diagram);" },
+      {
+        path: "src/rooms/diagram-room.ts",
+        text: "class DiagramRoom { async read(diagram) { return this.#open(diagram); } alarm() {} #doc() {} }",
+      },
+    ],
+  },
+  {
+    id: "F-009",
+    rule: "The storage of a room is only touched in src/rooms/room-store.ts.",
+    why: "Each write is a row out of the 100,000 a day of the whole account. Around the batches, one busy room spends them.",
+    appliesTo: (path) => isProduct(path) && path !== "src/rooms/room-store.ts",
+    check: (tree) =>
+      find(
+        tree,
+        (n) =>
+          ts.isIdentifier(n) &&
+          n.text === "storage" &&
+          !(ts.isNewExpression(n.parent.parent) && calleeName(n.parent.parent) === "RoomStore"),
+      ),
+    bad: [
+      'this.ctx.storage.kv.put("whole", bytes);',
+      "const { storage } = this.ctx;",
+      "await ctx.storage.setAlarm(Date.now());",
+      "const kept = ctx.storage;",
+    ],
+    good: ["this.#store = new RoomStore(ctx.storage);", "this.#store.writeDocument(document.pack());"],
   },
   {
     id: "F-006",

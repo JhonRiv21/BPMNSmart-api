@@ -8,9 +8,4 @@ export interface DiagramRepository {
   list(ownerId: string): Promise<Diagram[]>;
   find(ownerId: string, id: string): Promise<Diagram | undefined>;
   rename(ownerId: string, id: string, title: string): Promise<Diagram | undefined>;
-  saveContent(ownerId: string, id: string, content: Uint8Array): Promise<Diagram | undefined>;
-  // `content` is null while nothing has been saved.
-  readContent(ownerId: string, id: string): Promise<{ content: Uint8Array | null } | undefined>;
-  // Whether there was one to delete. Its content goes with it.
-  remove(ownerId: string, id: string): Promise<boolean>;
 }

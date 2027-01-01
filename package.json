@@ -36,7 +36,9 @@
     "@hono/zod-openapi": "1.8.0",
     "hono": "5.0.7",
     "jose": "6.3.1",
+    "lib0": "0.2.121",
     "postgres": "4.4.0",
+    "yjs": "13.6.33",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -53,7 +55,8 @@
     "typescript-eslint": "8.79.0",
     "vitest": "5.1.2",
     "wrangler": "4.177.0",
-    "ws": "8.23.4"
+    "ws": "8.23.4",
+    "y-protocols": "1.0.7"
   },
   "overrides": {
     "ws": "8.23.4"
