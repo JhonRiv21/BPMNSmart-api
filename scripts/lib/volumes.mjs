@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const NOTE = "logs/dev/volumes.json";
+// Next to the folder of the stack: logs/dev/volumes.json for the one of development.
+const noteOf = (stack) => path.join(path.dirname(stack.workdir), "volumes.json");
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 // The volumes of a stack, each as "name created-at": one deleted and made again by someone else is another.
@@ -15,21 +16,22 @@ export function volumesOf(stack) {
   return names.map((name) => docker("volume", "inspect", "-f", "{{.Name}} {{.CreatedAt}}", name).trim());
 }
 
-function noted() {
-  if (!existsSync(NOTE)) return [];
-  const { folder, volumes } = JSON.parse(readFileSync(NOTE, "utf8"));
+function noted(stack) {
+  if (!existsSync(noteOf(stack))) return [];
+  const { folder, volumes } = JSON.parse(readFileSync(noteOf(stack), "utf8"));
   return folder === process.cwd() ? volumes : [];
 }
 
 export function noteNewVolumes(stack, before) {
   const born = volumesOf(stack).filter((volume) => !before.includes(volume));
   if (born.length === 0) return;
-  mkdirSync(path.dirname(NOTE), { recursive: true });
-  writeFileSync(NOTE, `${JSON.stringify({ folder: process.cwd(), volumes: [...noted(), ...born] }, null, 2)}\n`);
+  mkdirSync(path.dirname(noteOf(stack)), { recursive: true });
+  const note = { folder: process.cwd(), volumes: [...noted(stack), ...born] };
+  writeFileSync(noteOf(stack), `${JSON.stringify(note, null, 2)}\n`);
 }
 
 export const foreignVolumes = (stack) => {
-  const own = noted();
+  const own = noted(stack);
   return volumesOf(stack)
     .filter((volume) => !own.includes(volume))
     .map((volume) => volume.split(" ")[0]);

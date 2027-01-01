@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // Brings the local environment up with one command: dependencies, git hooks, database with its migrations, .dev.vars
 // and the API. Safe to repeat. Says on one line whether it is ready.
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { completeDevVars } from "./lib/dev-vars.mjs";
-import { stopApi, PID } from "./lib/dev-process.mjs";
-import { API_PORT, addresses, DEV, ensureNetwork, freePort, migrate, startSupabase, writeStack } from "./lib/stack.mjs";
+import { PID, startApi, stopApi } from "./lib/dev-process.mjs";
+import { API_PORT, addresses, DEV, ensureNetwork, migrate, startSupabase, writeStack } from "./lib/stack.mjs";
 import { report, run, seconds } from "./lib/steps.mjs";
 import { foreignVolumes, noteNewVolumes, volumesOf } from "./lib/volumes.mjs";
 
@@ -46,37 +45,12 @@ if (foreignVolumes(DEV).length > 0)
   );
 await must(migrate("dev", DEV));
 const { databaseUrl, supabaseUrl, publishableKey } = addresses(DEV);
-const added = completeDevVars(".dev.vars", databaseUrl);
+const added = completeDevVars(".dev.vars", { DATABASE_URL: databaseUrl });
 // What the web needs to sign in locally. The key is made to be seen by browsers.
 console.log(`ok    auth ${supabaseUrl} · publishable key ${publishableKey}`);
 console.log(`ok    .dev.vars: ${added.length > 0 ? `added ${added.join(", ")}` : "complete"}`);
 
 await stopApi();
-const log = openSync(LOG, "w");
-const child = spawn(
-  "node_modules/.bin/wrangler",
-  ["dev", "--ip", "127.0.0.1", "--port", String(API_PORT), "--inspector-port", String(await freePort())],
-  {
-    // Its own group, so that stopping it also stops the workerd it starts.
-    detached: true,
-    stdio: ["ignore", log, log],
-    env: { ...process.env, CI: "1", NO_COLOR: "1", WRANGLER_HIDE_BANNER: "true" },
-  },
-);
-child.unref();
-writeFileSync(PID, String(child.pid));
-
-let exited = false;
-child.on("exit", () => (exited = true));
-let state = "no answer";
-for (let attempt = 0; attempt < 60 && !exited; attempt += 1) {
-  try {
-    const response = await fetch(`${URL_API}/health`, { signal: AbortSignal.timeout(5000) });
-    if (response.ok && !exited) finish(`READY ${URL_API} · database migrated on 127.0.0.1:4930`);
-    state = `health ${response.status}`;
-  } catch {
-    state = "no answer";
-  }
-  await new Promise((resolve) => setTimeout(resolve, 500));
-}
-finish(`ERROR dev:up: the API is not ready (${exited ? "it stopped" : state}) → ${LOG}`);
+const state = await startApi({ url: URL_API, pid: PID, log: LOG });
+if (state === "ready") finish(`READY ${URL_API} · database migrated on 127.0.0.1:4930`);
+finish(`ERROR dev:up: the API is not ready (${state}) → ${LOG}`);

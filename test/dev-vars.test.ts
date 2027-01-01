@@ -8,7 +8,7 @@ beforeEach(() => {
   repo = tempRepo(["scripts/lib/dev-vars.mjs", ".dev.vars.example"]);
   repo.write(
     "run.mjs",
-    'import { completeDevVars } from "./scripts/lib/dev-vars.mjs";\nconsole.log(completeDevVars(".dev.vars", "postgres://local").join());\n',
+    'import { completeDevVars } from "./scripts/lib/dev-vars.mjs";\nconsole.log(completeDevVars(".dev.vars", { DATABASE_URL: "postgres://local" }).join());\n',
   );
 });
 afterEach(() => repo.remove());

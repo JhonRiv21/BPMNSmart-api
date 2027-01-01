@@ -28,6 +28,7 @@ They need Docker. In a new clone, `npm ci` first; `npm run dev:up` also enables 
 
 - `npm run dev:up`: database with its migrations and the API on http://127.0.0.1:4920. `npm run dev:down` switches off only what is ours; with `-- --wipe` it also deletes the local data, if this copy of the repo created it.
 - A second copy of the repo on the same machine: `export BPMNSMART_STACK=bpmnsmart-api-<name>` before `npm run dev:up` and `npm run dev:down`, or it works on the data of the first.
+- For the tests of another repo, such as the web: `npm run -s stack:up -- --name <name> --web-origin <origin>` brings up the real API over a Supabase of its own, born empty, on free ports. It prints one line of JSON (`apiUrl`, `supabaseUrl`, `publishableKey`), which also stays in `logs/stacks/<name>/stack.json`; errors go to the error output. `npm run stack:down -- --name <name>` removes it with its data. `npm run stack:seed -- --name <name> --owner <user id> --diagrams <n>` gives somebody diagrams. Several live together, and none touches the one of `npm run dev:up`.
 - `npm run gate:quick`: all that needs no container. Under 2 minutes.
 - `npm run gate`: everything. Under 10 minutes.
 - `npm run openapi:generate`: after changing a route. `npm run openapi:check` compares.

@@ -79,8 +79,8 @@ export function addresses(stack) {
   return { databaseUrl, supabaseUrl, publishableKey: read("PUBLISHABLE_KEY") };
 }
 
-// What the CLI reads: supabase/ of this repo, under the name of the stack and, if they are given, on other ports.
-export function writeStack(stack, ports = {}) {
+// What the CLI reads: supabase/ of this repo, under the name of the stack and with the values that are given, as TOML.
+export function writeStack(stack, values = {}) {
   const target = path.join(stack.workdir, "supabase");
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
@@ -92,8 +92,8 @@ export function writeStack(stack, ports = {}) {
     .map((line) => {
       section = /^\[([\w.]+)\]/.exec(line)?.[1] ?? section;
       const name = /^(\w+) = /.exec(line)?.[1];
-      const port = ports[`${section}.${name}`];
-      return port === undefined ? line : `${name} = ${port}`;
+      const value = values[`${section}.${name}`];
+      return value === undefined ? line : `${name} = ${value}`;
     })
     .join("\n");
   writeFileSync(path.join(target, "config.toml"), config);
