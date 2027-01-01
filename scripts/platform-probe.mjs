@@ -3,13 +3,14 @@
 // measures, deletes everything it created and writes docs/platform-probe.md, without any address or key.
 //   npm run platform:probe               on Cloudflare and the hosted project, with .env.platform and `wrangler login`
 //   npm run platform:probe -- --local    a rehearsal against `npm run dev:up`: no account, no CPU, no report
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { eventReader, lineOf, PROBE, readPlatform, redact, secretsOf } from "./lib/platform.mjs";
+import { createDeployment } from "./lib/probe-deployment.mjs";
 import { addresses, DEV, freePort } from "./lib/stack.mjs";
 import { seconds } from "./lib/steps.mjs";
 
@@ -18,7 +19,8 @@ const local = process.argv.includes("--local");
 const DIR = "logs/platform";
 const CONFIG = path.join(DIR, "wrangler.json");
 const SECRETS = path.join(DIR, "secrets.json");
-const WRANGLER = "node_modules/.bin/wrangler";
+// Another one only in the tests, which have no account.
+const WRANGLER = process.env.PROBE_WRANGLER ?? "node_modules/.bin/wrangler";
 const SIZES = [50, 500, 2048];
 const IDLE_MS = 20_000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,44 +64,20 @@ const environment = {
   ...(account ? { CLOUDFLARE_ACCOUNT_ID: account } : {}),
 };
 // What it prints only leaves through here, without the values.
-function wrangler(...args) {
-  try {
-    return {
-      ok: true,
-      text: execFileSync(WRANGLER, args, { encoding: "utf8", env: environment, stdio: ["ignore", "pipe", "pipe"] }),
-    };
-  } catch (error) {
-    return { ok: false, text: redact(`${error.stdout ?? ""}\n${error.stderr ?? ""}`, hidden) };
-  }
-}
-const firstError = (text) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => /error|✘/i.test(line))
-    ?.slice(0, 300) ?? "no reason given";
+const wrangler = (...args) =>
+  new Promise((resolve) => {
+    // In a group of its own: a Ctrl-C stops this script, which then deletes, and not the command half way.
+    const child = spawn(WRANGLER, args, { detached: true, env: environment, stdio: ["ignore", "pipe", "pipe"] });
+    let text = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (text += chunk));
+    child.on("error", (error) => resolve({ ok: false, text: `error: ${error.code}` }));
+    child.on("close", (code) => resolve({ ok: code === 0, text: redact(text, hidden) }));
+  });
 
-const created = { hyperdrive: undefined, worker: false };
 const children = [];
-const leftovers = [];
-let cleaned = false;
-async function cleanUp() {
-  if (cleaned) return;
-  cleaned = true;
-  rmSync(SECRETS, { force: true });
-  for (const child of children) if (child.exitCode === null) process.kill(-child.pid, "SIGTERM");
-  const gone = ({ ok, text }) => ok || /\b10007\b|\b10090\b|does not exist|not found/i.test(text);
-  if (created.worker && !gone(wrangler("delete", PROBE, "--force", "-c", CONFIG)))
-    leftovers.push(`the Worker ${PROBE} (npx wrangler delete ${PROBE})`);
-  if (created.hyperdrive && !wrangler("hyperdrive", "delete", created.hyperdrive, "-c", CONFIG).ok)
-    leftovers.push(`the Hyperdrive configuration ${PROBE} (npx wrangler hyperdrive list, and delete it by its id)`);
-  say(leftovers.length === 0 ? "ok    everything created was deleted" : `ERROR still there: ${leftovers.join("; ")}`);
-}
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => void cleanUp().then(() => process.exit(1)));
-
 // Before anything is created.
 if (!local) {
-  const who = wrangler("whoami");
+  const who = await wrangler("whoami");
   if (!who.ok || /not authenticated/i.test(who.text)) stop("run npx wrangler login first");
 }
 
@@ -151,41 +129,35 @@ async function startLocally() {
   return `http://127.0.0.1:${port}`;
 }
 
-async function deploy() {
-  stop("run npx wrangler login first");
-  // Every command is given this file: without it, they would read the one of the API.
-  writeFileSync(CONFIG, JSON.stringify(config));
-  // What an interrupted run may have left, by its exact name.
-  const previous = wrangler("hyperdrive", "list", "-c", CONFIG)
-    .text.split("\n")
-    .find((line) => line.includes(PROBE));
-  const previousId = /[0-9a-f]{32}/.exec(previous ?? "")?.[0];
-  if (previousId) wrangler("hyperdrive", "delete", previousId, "-c", CONFIG);
-
-  const hyperdrive = wrangler(
-    "hyperdrive",
-    "create",
-    PROBE,
-    "--connection-string",
-    target.sessionUrl,
-    "--caching-disabled",
-    "-c",
-    CONFIG,
-  );
-  created.hyperdrive = hyperdrive.ok ? /config: ([0-9a-f]{32})/.exec(hyperdrive.text)?.[1] : undefined;
-  if (created.hyperdrive) config.hyperdrive = [{ binding: "HYPERDRIVE", id: created.hyperdrive }];
-  else say(`ERROR hyperdrive: it could not be created: ${firstError(hyperdrive.text)}`);
-
-  writeFileSync(CONFIG, JSON.stringify(config));
-  writeFileSync(SECRETS, JSON.stringify(values), { mode: 0o600 });
-  created.worker = true;
-  const deployed = wrangler("deploy", "-c", CONFIG, "--secrets-file", SECRETS);
-  rmSync(SECRETS, { force: true });
-  const address = /https:\/\/\S+\.workers\.dev/.exec(deployed.text)?.[0];
-  if (!deployed.ok || !address) throw new Error(`the Worker was not deployed: ${firstError(deployed.text)}`);
-  hidden.push(new URL(address).hostname);
-  return address;
+const deployment = createDeployment({
+  wrangler,
+  config,
+  configFile: CONFIG,
+  values,
+  secretsFile: SECRETS,
+  databaseUrl: target.sessionUrl,
+  say,
+});
+let leftovers = [];
+async function cleanUp() {
+  for (const child of children.splice(0)) if (child.exitCode === null) process.kill(-child.pid, "SIGTERM");
+  leftovers = await deployment.cleanUp();
 }
+const sayWhatIsLeft = () =>
+  say(leftovers.length === 0 ? "ok    everything created was deleted" : `ERROR still there: ${leftovers.join("; ")}`);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  process.on(signal, () => {
+    say(`ERROR interrupted by ${signal}: deleting what was created`);
+    void cleanUp().then(() => {
+      sayWhatIsLeft();
+      process.exit(1);
+    });
+  });
+// Whatever the way out, nothing stays behind in silence.
+process.on("exit", () => {
+  const remains = deployment.mayRemain();
+  if (remains.length > 0) say(`ERROR it ended before deleting; look for ${remains.join("; ")}`);
+});
 
 // Cloudflare tells the CPU of each request only through its log, one JSON object after another.
 const cpuOf = new Map();
@@ -294,7 +266,11 @@ const ROUTES = [
 let finished = false;
 let room = "";
 try {
-  base = local ? await startLocally() : await deploy();
+  if (local) base = await startLocally();
+  else {
+    base = await deployment.deploy();
+    hidden.push(new URL(base).hostname);
+  }
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if ((await call("nothing")).status === 200) break;
     await pause(1000);
@@ -325,6 +301,7 @@ try {
   say(`ERROR ${error.message}`);
 } finally {
   await cleanUp();
+  sayWhatIsLeft();
 }
 
 for (const { calls } of results)
@@ -349,6 +326,11 @@ ${table}
 ## Does a room hibernate on the free plan?
 
 ${room}
+
+## What it does not prove
+
+- **Who is on the other side of the database.** Supabase signs the certificate of its pooler with an authority of its own. Hyperdrive was created without asking for a check, so it encrypts and trusts whoever answers. To check it: download the certificate of the project (Database settings → SSL), upload it with \`npx wrangler cert upload certificate-authority\`, and create the configuration with \`--ca-certificate-id\` and \`--sslmode verify-full\`. Route (b) is always checked by Workers against the public authorities, and there is no way to add one.
+- **A cold start in general.** "First query" is one sample.
 
 ## What was left behind
 
