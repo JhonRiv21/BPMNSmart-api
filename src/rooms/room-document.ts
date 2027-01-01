@@ -1,12 +1,14 @@
 import * as Y from "yjs";
-import { COMPACT_BYTES, MAX_DOCUMENT_BYTES } from "./limits.ts";
+import { COMPACT_BYTES, MAX_DOCUMENT_BYTES, MAX_STORED_BYTES, MAX_WAITING_BYTES } from "./limits.ts";
 
 // A whole copy of the document, and what changed since, apart so that a small change is a small write.
 export interface StoredDocument {
   whole?: Uint8Array | undefined;
   recent?: Uint8Array | undefined;
 }
-export type Taken = "changed" | "nothing_new" | "too_large" | "invalid";
+// news: what to pass on. Empty when all it brought is waiting for something else.
+export type Taken =
+  { outcome: "changed"; news: Uint8Array[] } | { outcome: "nothing_new" | "too_large" | "incomplete" | "invalid" };
 
 const NOTHING = 2; // bytes that Yjs takes to say that there is nothing
 
@@ -40,11 +42,15 @@ export function readContent(content: Uint8Array): Uint8Array | undefined {
 }
 
 // The document of a room in memory, and the changes it took and nobody has written yet.
+//
+// A change may arrive before another it depends on. Yjs keeps it waiting, where nobody sees it or can delete it. So it is
+// written, but it is not part of the document: it does not count for its size, and nobody is sent it until it fits in.
 export class RoomDocument {
   #doc = new Y.Doc();
   // Never less than what it takes, and exact when it is over the limit.
   #size = 0;
   #unwritten: Uint8Array[] = [];
+  #hasNewWaiting = false;
   readonly #stored: () => StoredDocument;
 
   constructor(stored: () => StoredDocument) {
@@ -56,33 +62,57 @@ export class RoomDocument {
     return this.#unwritten.length > 0;
   }
 
-  // One that is not taken leaves everything as it was. Over the limit, only what makes it smaller is taken.
-  take(update: Uint8Array): Taken {
-    const before = this.#size;
-    let isNew;
-    try {
-      isNew = this.#apply(update);
-    } catch {
-      this.#load();
-      return "invalid";
-    }
-    if (!isNew) return "nothing_new";
-    if (this.#size > MAX_DOCUMENT_BYTES && this.#size >= before) {
-      this.#load();
-      return "too_large";
-    }
-    this.#unwritten.push(update);
-    return "changed";
+  get isWaiting(): boolean {
+    const { pendingStructs, pendingDs } = this.#doc.store;
+    return pendingStructs !== null || pendingDs !== null;
   }
 
-  // What to write, which from here on counts as written.
-  pack(): StoredDocument {
+  // Whether something more started to wait since the last time it was packed.
+  get hasNewWaiting(): boolean {
+    return this.#hasNewWaiting;
+  }
+
+  // One that is not taken leaves everything as it was. Over the limit, only what makes it smaller or only deletes is
+  // taken: a small deletion may weigh more than what it frees.
+  take(update: Uint8Array): Taken {
+    const [before, waitingBefore] = [this.#size, this.#waiting()];
+    let news;
+    try {
+      news = this.#apply(update);
+    } catch {
+      this.#load();
+      return { outcome: "invalid" };
+    }
+    const waiting = this.#waiting();
+    const isWaitingNew = !isSame(waiting, waitingBefore);
+    if (news.length === 0 && !isWaitingNew) return { outcome: "nothing_new" };
+    if (isWaitingNew && waiting.byteLength > MAX_WAITING_BYTES && waiting.byteLength > waitingBefore.byteLength) {
+      this.#load();
+      return { outcome: "incomplete" };
+    }
+    if (news.length > 0 && this.#size > MAX_DOCUMENT_BYTES && this.#size >= before) {
+      const isCleaning = before > MAX_DOCUMENT_BYTES && this.#size <= MAX_STORED_BYTES && news.every(onlyDeletes);
+      if (!isCleaning) {
+        this.#load();
+        return { outcome: "too_large" };
+      }
+    }
+    this.#unwritten.push(update);
+    this.#hasNewWaiting ||= isWaitingNew && waiting.byteLength > 0;
+    return { outcome: "changed", news };
+  }
+
+  // What to write, which from here on counts as written. What waits can be left out, for good.
+  pack({ dropWaiting = false } = {}): StoredDocument {
     const { whole, recent } = this.#stored();
     const joined = Y.mergeUpdates(recent ? [recent, ...this.#unwritten] : this.#unwritten);
     this.#unwritten = [];
-    if (whole && joined.byteLength <= COMPACT_BYTES) return { whole, recent: joined };
-    const all = this.encode();
+    this.#hasNewWaiting = false;
+    if (dropWaiting) [this.#doc.store.pendingStructs, this.#doc.store.pendingDs] = [null, null];
+    else if (whole && joined.byteLength <= COMPACT_BYTES) return { whole, recent: joined };
+    const all = Y.encodeStateAsUpdate(this.#doc);
     this.#size = all.byteLength;
+    this.#measureIfOver();
     return { whole: all };
   }
 
@@ -91,8 +121,16 @@ export class RoomDocument {
     return this.#size;
   }
 
+  // Without what waits.
   encode(known?: Uint8Array): Uint8Array {
-    return Y.encodeStateAsUpdate(this.#doc, known);
+    const { store } = this.#doc;
+    const { pendingStructs, pendingDs } = store;
+    [store.pendingStructs, store.pendingDs] = [null, null];
+    try {
+      return Y.encodeStateAsUpdate(this.#doc, known);
+    } finally {
+      [store.pendingStructs, store.pendingDs] = [pendingStructs, pendingDs];
+    }
   }
 
   get stateVector(): Uint8Array {
@@ -103,26 +141,31 @@ export class RoomDocument {
     return this.encode().byteLength <= NOTHING;
   }
 
-  // Whether it brought anything. It throws half way through what is not an update.
-  #apply(update: Uint8Array): boolean {
-    const { store } = this.#doc;
-    // The bytes and not what holds them, which Yjs changes in place.
-    const waiting = [store.pendingStructs?.update, store.pendingDs];
-    // What it did, which may be more than what it says: deleting something deletes what was inside.
-    const done: Uint8Array[] = [];
-    const note = (change: Uint8Array) => done.push(change);
+  // What it did to the document, for the others: with what was waiting for it, and without what is left waiting. It
+  // throws half way through what is not an update.
+  #apply(update: Uint8Array): Uint8Array[] {
+    const news: Uint8Array[] = [];
+    const note = (change: Uint8Array) => news.push(change);
     this.#doc.on("update", note);
     try {
       Y.applyUpdate(this.#doc, update);
     } finally {
       this.#doc.off("update", note);
     }
-    // Yjs keeps aside, without telling, what depends on something that has not arrived.
-    if (store.pendingStructs?.update !== waiting[0] || store.pendingDs !== waiting[1]) done.push(update);
-    if (done.length === 0) return false;
-    this.#size = done.reduce((sum, change) => sum + (mostGrowth(change) ?? Infinity), this.#size);
+    this.#size = news.reduce((sum, change) => sum + (mostGrowth(change) ?? Infinity), this.#size);
+    this.#measureIfOver();
+    return news;
+  }
+
+  #measureIfOver(): void {
     if (this.#size > MAX_DOCUMENT_BYTES) this.#size = this.encode().byteLength;
-    return true;
+  }
+
+  // Always written the same way: Yjs makes it again with each change, in another order.
+  #waiting(): Uint8Array {
+    const { pendingStructs, pendingDs } = this.#doc.store;
+    const parts = [pendingStructs?.update, pendingDs].filter((part) => part instanceof Uint8Array);
+    return parts.length === 0 ? new Uint8Array() : Y.mergeUpdatesV2([...parts, ...parts]);
   }
 
   #load(): void {
@@ -131,6 +174,11 @@ export class RoomDocument {
     const { whole, recent } = this.#stored();
     if (whole) Y.applyUpdate(this.#doc, whole);
     this.#size = whole?.byteLength ?? NOTHING;
+    this.#measureIfOver();
     for (const part of [recent, ...this.#unwritten]) if (part) this.#apply(part);
   }
 }
+
+const isSame = (one: Uint8Array, other: Uint8Array) =>
+  one.byteLength === other.byteLength && one.every((byte, i) => byte === other[i]);
+const onlyDeletes = (change: Uint8Array) => Y.decodeUpdate(change).structs.length === 0;

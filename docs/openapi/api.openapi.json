@@ -35,6 +35,7 @@
           "error": {
             "type": "string",
             "enum": [
+              "content_incomplete",
               "content_refused",
               "content_too_large",
               "content_unreadable",
@@ -852,7 +853,7 @@
             }
           },
           "413": {
-            "description": "`content_too_large`: more than 2097152 bytes, or the document would be. Nothing changes. A document that is already over the limit only takes what makes it smaller",
+            "description": "`content_too_large`: more than 2097152 bytes, or the document would be. Nothing changes. A document that is already over the limit only takes what makes it smaller or only deletes",
             "content": {
               "application/json": {
                 "schema": {
@@ -872,7 +873,7 @@
             }
           },
           "422": {
-            "description": "`content_refused`: the room took it and the database does not. Insisting is of no use",
+            "description": "`content_incomplete`: too much of it depends on changes that are not there; send the whole document. Nothing changes. `content_refused`: the room took it and the database does not. Insisting is of no use",
             "content": {
               "application/json": {
                 "schema": {
@@ -1127,7 +1128,7 @@
     "/rooms/{diagramId}": {
       "get": {
         "summary": "Real-time room of a diagram (WebSocket)",
-        "description": "It is opened with two subprotocols: `bpmnsmart.v1` and `ticket.<ticket>`, with a ticket of `POST /diagrams/{diagramId}/room-ticket`. The messages are in `docs/room-protocol.md`. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 2098176 bytes at once, or more than 16384 of awareness\n- 4002 `room_full`: the room already has 50 connections\n- 4003 `document_too_large`: its change would take the document over 2097152 bytes, and was not taken. Coming back with that change in place ends the same way. Over the limit, only what makes it smaller is taken\n- 4004 `invalid_message`: it sent something that is not of the protocol\n- 4005 `diagram_deleted`: the diagram no longer exists. Do not come back\n- 4006 `room_restarted`: the room lost changes it had not confirmed yet. Come back, and the synchronization sends them again\n- 4007 `read_only`: its ticket only lets it look, and it sent a change\n- 4008 `stay_over`: it has been in for 60 minutes. Ask for another ticket\n- 4009 `content_unreadable`: what is saved is not a Yjs document, so there is nothing to draw. A `PUT` of a good one replaces it\n- 4010 `too_often`: more than 60 connections came into the room within a minute. Wait before coming back\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
+        "description": "It is opened with two subprotocols: `bpmnsmart.v1` and `ticket.<ticket>`, with a ticket of `POST /diagrams/{diagramId}/room-ticket`. The messages are in `docs/room-protocol.md`. The API closes a connection with:\n- 1003 `binary_only`: it sent text\n- 4001 `message_too_big`: it sent more than 2098176 bytes at once, or more than 16384 of awareness\n- 4002 `room_full`: the room already has 50 connections\n- 4003 `document_too_large`: its change would take the document over 2097152 bytes, and was not taken. Coming back with that change in place ends the same way. Over the limit, only what makes it smaller or only deletes is taken\n- 4004 `invalid_message`: it sent something that is not of the protocol\n- 4005 `diagram_deleted`: the diagram no longer exists. Do not come back\n- 4006 `room_restarted`: the room lost changes it had not confirmed yet. Come back, and the synchronization sends them again\n- 4007 `read_only`: its ticket only lets it look, and it sent a change\n- 4008 `stay_over`: it has been in for 60 minutes. Ask for another ticket\n- 4009 `content_unreadable`: what is saved is not a Yjs document, so there is nothing to draw. A `PUT` of a good one replaces it\n- 4010 `too_often`: more than 60 connections came into the room within a minute. Wait before coming back\n- 4011 `missing_changes`: it sent more than 65536 bytes of changes that depend on others the room does not have. Come back, and the synchronization sends them all\n\nAbove 32 MiB the platform closes it on its own with 1009, before the room sees the message.",
         "parameters": [
           {
             "schema": {

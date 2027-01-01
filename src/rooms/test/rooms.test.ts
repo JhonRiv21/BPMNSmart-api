@@ -8,6 +8,7 @@ import {
   MAX_ENTRIES_PER_MINUTE,
   MAX_MESSAGE_BYTES,
   MAX_REQUESTS_PER_MINUTE,
+  MAX_WAITING_MS,
   PROTOCOL,
   WRITE_SPACING_MS,
 } from "../limits.ts";
@@ -42,6 +43,9 @@ const awareness = (json: string) => {
   const text = new TextEncoder().encode(json);
   return [1, text.length + 4, 1, 7, 1, text.length, ...text];
 };
+
+// For what has to wait for the next write.
+const SPACED = { timeout: 5_000 };
 
 afterEach(() => reset());
 
@@ -199,8 +203,99 @@ describe("the document of a room", () => {
     await inRoom((storage) => storage.kv.put("saving", { at: 1, failures: 0, requests: [] }));
     await runDurableObjectAlarm(room());
     expect(saved).toEqual([weightOf(ana.doc)]);
+    // It frees less than what it takes to note it down, and it goes in all the same.
+    const before = weightOf(ana.doc);
+    ana.doc.getText("t").delete(500, 1);
+    await ana.saved();
+    expect(weightOf(ana.doc)).toBeGreaterThan(before);
     ana.elements.set("more", "x");
     expect(await ana.closed).toBe(4003);
+  });
+
+  it("[H22-09] changes that depend on others that never come take no place, and not much of them is kept", async () => {
+    const ana = await open(ONE);
+    ana.elements.set("task", "seen");
+    await ana.saved();
+    const incomplete = (weight: number) => {
+      const changes: Uint8Array[] = [];
+      const doc = new Y.Doc();
+      doc.on("update", (update: Uint8Array) => changes.push(update));
+      doc.getMap("junk").set("a", "1");
+      doc.getMap("junk").set("b", "z".repeat(weight));
+      return changes as [Uint8Array, Uint8Array];
+    };
+    const evil = await connect(ONE);
+    evil.socket.send(updateOf(incomplete(2_096_800)[1]));
+    expect(await evil.closed).toBe(4011);
+    expect(await room().save(diagram, incomplete(100_000)[1])).toEqual({ outcome: "incomplete" });
+    // A little is kept, and is nobody's trouble: neither those inside nor whoever comes in get it.
+    const [first, second] = incomplete(60_000);
+    const eve = await connect(ONE);
+    const seen = ana.received.length;
+    eve.socket.send(updateOf(second));
+    await expect.poll(() => eve.numbers(100), SPACED).toEqual([[1]]);
+    expect(ana.received.slice(seen).filter((message) => message[0] === 0)).toEqual([]);
+    const read = await room().read(diagram);
+    expect(read.outcome === "read" && read.content).toEqual(new Uint8Array(Y.encodeStateAsUpdate(ana.doc)));
+    const rest = MAX_DOCUMENT_BYTES - weightOf(ana.doc) - 200;
+    ana.elements.set("big", "x".repeat(rest));
+    await ana.saved();
+    ana.elements.delete("big");
+    await ana.saved();
+    // And it is there when what it waited for comes, also after losing the memory.
+    await evictDurableObject(room(), { webSockets: "hibernate" });
+    eve.socket.send(updateOf(first));
+    await expect.poll(() => String(ana.doc.getMap("junk").get("b") ?? "").length, SPACED).toBe(60_000);
+  });
+
+  it("what has waited for an hour is forgotten with the next write, and not before", async () => {
+    const changes: Uint8Array[] = [];
+    const doc = new Y.Doc();
+    doc.on("update", (update: Uint8Array) => changes.push(update));
+    for (const key of ["a", "b", "c"]) doc.getMap("junk").set(key, key);
+    const [first, second, third] = changes as [Uint8Array, Uint8Array, Uint8Array];
+    const stored = () =>
+      inRoom(({ kv }) => {
+        const copy = new Y.Doc();
+        for (const key of ["whole", "recent"]) {
+          const part = kv.get<Uint8Array>(key);
+          if (part) Y.applyUpdate(copy, part);
+        }
+        return copy.store.pendingStructs !== null;
+      });
+    const age = (ms: number) =>
+      inRoom(({ kv }) => {
+        kv.put("waiting", (kv.get<number>("waiting") ?? NaN) - ms);
+      });
+    const ana = await open(ONE);
+    await ana.saved();
+    ana.socket.send(updateOf(second));
+    await expect.poll(() => inRoom(({ kv }) => kv.get("waiting")), SPACED).toBeTypeOf("number");
+    await age(MAX_WAITING_MS - 30_000);
+    ana.elements.set("task", "1");
+    await expect.poll(live, SPACED).toEqual({ task: "1" });
+    await expect
+      .poll(() => inRoom(({ kv }) => decoded(kv.get<Uint8Array>("recent") ?? new Uint8Array([0, 0]))), SPACED)
+      .toEqual({
+        task: "1",
+      });
+    expect(await stored()).toBe(true);
+    // Something else that starts to wait starts the hour again, for all of it.
+    await age(60_000);
+    ana.socket.send(updateOf(third));
+    await expect
+      .poll(() => inRoom(({ kv }) => (kv.get<number>("waiting") ?? 0) > Date.now() - 30_000), SPACED)
+      .toBe(true);
+    expect(await stored()).toBe(true);
+    await age(MAX_WAITING_MS + 1_000);
+    ana.elements.set("task", "2");
+    await expect.poll(stored, SPACED).toBe(false);
+    expect(await inRoom(({ kv }) => kv.get("waiting"))).toBeUndefined();
+    expect(await live()).toEqual({ task: "2" });
+    // Whoever has it all can still bring it.
+    await room().save(diagram, Y.encodeStateAsUpdate(doc));
+    await room().save(diagram, first);
+    await expect.poll(() => ana.doc.getMap("junk").toJSON(), SPACED).toEqual({ a: "a", b: "b", c: "c" });
   });
 
   it("when Postgres refuses the document it says so once, does not insist, and the next change tries again", async () => {
@@ -292,9 +387,14 @@ describe("the document of a room", () => {
     for (let i = 0; i < MAX_REQUESTS_PER_MINUTE; i += 1)
       expect(await save(content)).toMatchObject({ outcome: "saved" });
     await evictDurableObject(room());
+    // The first of them leaves the minute in 23 seconds.
+    await inRoom(({ kv }) => {
+      const saving = kv.get<Saving>("saving");
+      const [, ...others] = saving?.requests ?? [];
+      kv.put("saving", { ...saving, requests: [Date.now() - 37_000, ...others] });
+    });
     const late = await save(documentWith({ late: "x" }));
-    expect(late).toEqual({ outcome: "too_often", seconds: expect.any(Number) as number });
-    expect(late.outcome === "too_often" && late.seconds > 0 && late.seconds <= 60).toBe(true);
+    expect([22, 23]).toContain(late.outcome === "too_often" && late.seconds);
     expect(await live()).toEqual({ task: "x" });
     await inRoom(({ kv }) => {
       const saving = kv.get<Saving>("saving");

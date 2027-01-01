@@ -45,6 +45,7 @@ function cut(piece: Y.Text | Y.Array<unknown>, roll: Roll, length: number) {
   if (piece.length > length) piece.delete(roll(piece.length - length), length);
 }
 
+const contentless = (document: RoomDocument) => document.isEmpty && document.isWaiting;
 const real = (document: RoomDocument) => document.encode().byteLength;
 
 describe("what a document weighs", () => {
@@ -63,7 +64,7 @@ describe("what a document weighs", () => {
       const change = Y.encodeStateAsUpdate(person, known);
       // Some arrive late, after others that depend on them.
       if (roll(8) === 0) late.push(change);
-      else expect(document.take(change)).not.toBe("invalid");
+      else expect(document.take(change).outcome).not.toBe("invalid");
       if (late.length > 2) document.take(late.shift() as Uint8Array);
       expect(document.size).toBeGreaterThanOrEqual(real(document));
       if (roll(10) === 0) stored = document.pack();
@@ -85,13 +86,34 @@ describe("what a document weighs", () => {
     const [first, ...others] = changes as [Uint8Array, ...Uint8Array[]];
     let stored = {};
     const document = new RoomDocument(() => stored);
-    for (const change of others) expect(document.take(change)).toBe("changed");
+    for (const change of others) expect(document.take(change)).toEqual({ outcome: "changed", news: [] });
     stored = document.pack();
     const again = new RoomDocument(() => stored);
-    expect(again.take(first)).toBe("changed");
+    expect(contentless(again)).toBe(true);
+    const taken = again.take(first);
+    // What was waiting is passed on with what it waited for.
+    const other = new Y.Doc();
+    if (taken.outcome === "changed") for (const change of taken.news) Y.applyUpdate(other, change);
+    expect(other.getText("t").toJSON()).toBe("abcd");
     const copy = new Y.Doc();
     Y.applyUpdate(copy, again.encode());
     expect(copy.getText("t").toJSON()).toBe("abcd");
+  });
+
+  it("what is repeated or empty is nothing new, also while something waits", () => {
+    const doc = new Y.Doc();
+    const changes: Uint8Array[] = [];
+    doc.on("update", (update: Uint8Array) => changes.push(update));
+    doc.getMap("m").set("a", "1");
+    doc.getMap("m").set("b", "2");
+    doc.getMap("m").set("c", "3");
+    doc.getMap("m").delete("b");
+    doc.getMap("m").delete("a");
+    const [, second, third, ...deletions] = changes as [Uint8Array, Uint8Array, Uint8Array, ...Uint8Array[]];
+    const document = new RoomDocument(() => ({}));
+    for (const change of [third, second, ...deletions]) expect(document.take(change).outcome).toBe("changed");
+    for (const change of [second, ...deletions, third, new Uint8Array([0, 0]), document.encode(), second])
+      expect(document.take(change)).toEqual({ outcome: "nothing_new" });
   });
 
   it("does not take the document over its limit, one letter at a time", () => {
@@ -104,7 +126,7 @@ describe("what a document weighs", () => {
     let taken;
     for (let i = 0; i < 6_000 && taken !== "too_large"; i += 1) {
       doc.getText("t").delete(10 + i * 50, 1);
-      taken = document.take(change);
+      taken = document.take(change).outcome;
     }
     expect(taken).toBe("too_large");
     expect(real(document)).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);

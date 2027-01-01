@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 
 // The body of every error: a stable code. The web turns it into text; nothing internal ever travels in it.
 export const ERROR_CODES = [
+  "content_incomplete",
   "content_refused",
   "content_too_large",
   "content_unreadable",

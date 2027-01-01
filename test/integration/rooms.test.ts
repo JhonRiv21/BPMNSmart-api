@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { MAX_DOCUMENT_BYTES, MAX_STORED_BYTES } from "../../src/rooms/limits.ts";
 import { contentOf, decoded, documentWith, synchronize } from "../../src/rooms/test/yjs-client.ts";
 import { as, connectWith, database, enterRoom, query, signUp, startWorker, type Call } from "./stack.ts";
 
@@ -60,7 +61,8 @@ describe("rooms over real connections", () => {
     await expect(connectWith(worker.url, id, ticket)).rejects.toThrow("refused");
     await expect(connectWith(worker.url, id, `${ticket}x`)).rejects.toThrow("refused");
     const logs = JSON.stringify(worker.server.getLogs());
-    expect(logs).toContain("ticket_rejected");
+    for (const cause of ["used", "ERR_JWS_SIGNATURE_VERIFICATION_FAILED"])
+      expect(logs).toMatch(new RegExp(`cause[\\\\":]+${cause}[^}]*ticket_rejected`));
     expect(logs).not.toContain(ticket);
   });
 
@@ -162,6 +164,36 @@ describe("rooms over real connections", () => {
     expect([await live(id), await inDatabase(id)]).toEqual([{ task: "new" }, { task: "new" }]);
   });
 
+  it("a document that is already over the limit can be made smaller, and is saved while it is still over", async () => {
+    const { id } = await create();
+    const doc = new Y.Doc();
+    doc.getText("t").insert(0, "x".repeat(MAX_DOCUMENT_BYTES + 50_000));
+    const hex = Buffer.from(Y.encodeStateAsUpdate(doc)).toString("hex");
+    await query(`insert into bpmnsmart.diagram_contents values ('${id}', '\\x${hex}')`);
+    const ana = await open(id);
+    await expect.poll(() => ana.doc.getText("t").length, SOON).toBe(MAX_DOCUMENT_BYTES + 50_000);
+    ana.doc.getText("t").delete(0, 10_000);
+    await ana.saved();
+    ana.socket.close();
+    const size = async () => {
+      const [row] = await query<{ size: number }>(
+        `select octet_length(content) as size from bpmnsmart.diagram_contents where diagram_id = '${id}'`,
+      );
+      return row?.size;
+    };
+    await expect.poll(size, SOON).toBe(Y.encodeStateAsUpdate(ana.doc).byteLength);
+    expect(await size()).toBeGreaterThan(MAX_DOCUMENT_BYTES);
+  });
+
+  it("the table takes twice what the room does, and no more", async () => {
+    const put = async (bytes: number) => {
+      const { id } = await create();
+      await query(`insert into bpmnsmart.diagram_contents values ('${id}', decode(repeat('00', ${bytes}), 'hex'))`);
+    };
+    await put(MAX_STORED_BYTES);
+    await expect(put(MAX_STORED_BYTES + 1)).rejects.toThrow("diagram_contents_content_check");
+  });
+
   it("what the table refuses is said with a code of its own, and not as an outage", async () => {
     const { id } = await create();
     const ana = await open(id);
@@ -183,6 +215,7 @@ describe("rooms over real connections", () => {
   it("saving too often through the API answers 429, and how long to wait", async () => {
     const { id } = await create();
     const codes: number[] = [];
+    const started = Date.now();
     let last: Response | undefined;
     for (let i = 0; i < 13; i += 1) {
       last = await api("PUT", `/diagrams/${id}/content`, documentWith({ task: "x" }));
@@ -190,7 +223,8 @@ describe("rooms over real connections", () => {
     }
     expect(codes).toEqual([...Array.from({ length: 12 }, () => 200), 429]);
     expect(await last?.json()).toEqual({ error: "too_many_requests" });
-    expect(Number(last?.headers.get("retry-after"))).toBeGreaterThan(0);
+    const wait = 60 - (Date.now() - started) / 1000;
+    expect(Math.abs(Number(last?.headers.get("retry-after")) - wait)).toBeLessThan(3);
   }, 60_000);
 
   it("[H22-10] deleting closes the room and leaves nothing in it nor in the database", async () => {

@@ -53,6 +53,16 @@ export class RoomStore {
     });
   }
 
+  // Since when nothing else has started to wait for a change that is missing. undefined: nothing waits.
+  get waitingSince(): number | undefined {
+    return this.#storage.kv.get<number>("waiting");
+  }
+
+  set waitingSince(moment: number | undefined) {
+    if (moment !== undefined) this.#storage.kv.put("waiting", moment);
+    else this.#storage.kv.delete("waiting");
+  }
+
   get saving(): Saving {
     return this.#storage.kv.get<Saving>("saving") ?? NOTHING_TO_SAVE;
   }

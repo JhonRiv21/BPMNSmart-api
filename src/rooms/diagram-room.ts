@@ -10,6 +10,7 @@ import {
   MAX_DOCUMENT_BYTES,
   MAX_MESSAGE_BYTES,
   MAX_STAY_MS,
+  MAX_WAITING_MS,
   PASS_HEADER,
   PING,
   PONG,
@@ -20,7 +21,6 @@ import {
   WRITE_SPACING_MS,
 } from "./limits.ts";
 import {
-  DATABASE,
   queryAwarenessMessage,
   readMessage,
   savingMessage,
@@ -31,6 +31,7 @@ import {
   updateMessage,
 } from "./messages.ts";
 import type { DiagramRef, Pass, Read, Removed, RoomContents, Saved } from "./ports.ts";
+import { DATABASE } from "./protocol.ts";
 import { readContent, RoomDocument } from "./room-document.ts";
 import { RoomStore } from "./room-store.ts";
 
@@ -187,10 +188,10 @@ export abstract class DiagramRoom extends DurableObject<Env> {
       this.#store.begin({ diagramId: diagram.diagramId, ownerId: diagram.ownerId }, null);
     }
     const taken = this.#doc().take(content);
-    if (taken === "invalid" || taken === "too_large") return { outcome: taken };
+    if (taken.outcome !== "changed" && taken.outcome !== "nothing_new") return { outcome: taken.outcome };
     this.#store.countRequest();
-    if (taken === "changed") {
-      this.#tellOthers(undefined, updateMessage(content));
+    if (taken.outcome === "changed") {
+      for (const change of taken.news) this.#tellOthers(undefined, updateMessage(change));
       this.#changed();
     }
     return this.#save();
@@ -273,13 +274,13 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     }
     const document = this.#doc();
     const taken = document.take(update);
-    if (taken === "invalid" || taken === "too_large") {
-      bye(sender, taken === "invalid" ? CLOSE.invalidMessage : CLOSE.documentTooLarge);
+    if (taken.outcome !== "changed" && taken.outcome !== "nothing_new") {
+      bye(sender, NOT_TAKEN[taken.outcome]);
       return;
     }
     sit(sender, { ...seat, received: seat.received + 1 });
-    if (taken === "changed") {
-      this.#tellOthers(sender, updateMessage(update));
+    if (taken.outcome === "changed") {
+      for (const change of taken.news) this.#tellOthers(sender, updateMessage(change));
       this.#changed();
     } else if (!document.hasUnwritten) this.#confirm();
   }
@@ -305,11 +306,15 @@ export abstract class DiagramRoom extends DurableObject<Env> {
   #write(): void {
     if (this.#writeTimer) clearTimeout(this.#writeTimer);
     this.#writeTimer = null;
-    if (!this.#document?.hasUnwritten) return;
-    this.#store.writeDocument(this.#document.pack());
+    const [document, now] = [this.#document, Date.now()];
+    if (!document?.hasUnwritten) return;
+    const since = document.hasNewWaiting ? now : this.#store.waitingSince;
+    this.#store.writeDocument(document.pack({ dropWaiting: since !== undefined && since <= now - MAX_WAITING_MS }));
+    const waitingSince = document.isWaiting ? (since ?? now) : undefined;
+    if (waitingSince !== this.#store.waitingSince) this.#store.waitingSince = waitingSince;
     this.#lastWrite = Date.now();
     const { saving } = this.#store;
-    if (saving.at === undefined) this.#store.saving = { ...saving, at: Date.now() + SAVE_EVERY_MS };
+    if (saving.at === undefined) this.#store.saving = { ...saving, at: now + SAVE_EVERY_MS };
     this.#setAlarm();
     this.#confirm();
     this.#showOut();
@@ -426,6 +431,12 @@ export abstract class DiagramRoom extends DurableObject<Env> {
     return true;
   }
 }
+
+const NOT_TAKEN = {
+  invalid: CLOSE.invalidMessage,
+  too_large: CLOSE.documentTooLarge,
+  incomplete: CLOSE.missingChanges,
+};
 
 type Opened = "open" | "unreadable" | "no_diagram" | "unavailable";
 

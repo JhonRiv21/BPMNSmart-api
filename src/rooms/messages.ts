@@ -1,17 +1,10 @@
 import { createDecoder, hasContent, readVarString, readVarUint, readVarUint8Array } from "lib0/decoding";
 import { createEncoder, toUint8Array, writeVarUint, writeVarUint8Array } from "lib0/encoding";
+import { MESSAGES, SYNC_STEPS, type DATABASE } from "./protocol.ts";
 
-// What travels through a room, in docs/room-protocol.md. The first ones are those of y-websocket, so that its clients
-// understand them; ours start at 100, far from any it may add.
-const SYNC = 0;
-const AWARENESS = 1;
-const QUERY_AWARENESS = 3;
-const STORED = 100;
-const SAVING = 101;
-const SIZE = 102;
-const STEP_1 = 0;
-const STEP_2 = 1;
-const UPDATE = 2;
+// What travels through a room, with the numbers of protocol.ts.
+const [SYNC, AWARENESS, QUERY_AWARENESS] = [MESSAGES.sync.type, MESSAGES.awareness.type, MESSAGES.queryAwareness.type];
+const { step1: STEP_1, step2: STEP_2, update: UPDATE } = SYNC_STEPS;
 
 export type Message =
   | { kind: "step1"; stateVector: Uint8Array }
@@ -73,9 +66,7 @@ export const step1Message = (stateVector: Uint8Array) => withBytes(stateVector, 
 export const step2Message = (update: Uint8Array) => withBytes(update, SYNC, STEP_2);
 export const updateMessage = (update: Uint8Array) => withBytes(update, SYNC, UPDATE);
 export const queryAwarenessMessage = () => toUint8Array(message(QUERY_AWARENESS));
-export const storedMessage = (changes: number) => toUint8Array(message(STORED, changes));
-export const sizeMessage = (bytes: number, most: number) => toUint8Array(message(SIZE, bytes, most));
-// Whether what is safe in the room is getting to the database.
-export const DATABASE = { answers: 0, doesNotAnswer: 1, refuses: 2 } as const;
+export const storedMessage = (changes: number) => toUint8Array(message(MESSAGES.stored.type, changes));
+export const sizeMessage = (bytes: number, most: number) => toUint8Array(message(MESSAGES.size.type, bytes, most));
 export const savingMessage = (database: (typeof DATABASE)[keyof typeof DATABASE]) =>
-  toUint8Array(message(SAVING, database));
+  toUint8Array(message(MESSAGES.saving.type, database));

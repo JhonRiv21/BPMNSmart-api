@@ -9,11 +9,9 @@ import {
 } from "../platform/http/errors.ts";
 import { userOf } from "../platform/http/session.ts";
 import type { Logger } from "../platform/logger/logger.ts";
-import { CLOSE, PROTOCOL } from "./limits.ts";
+import { CLOSE, PROTOCOL, TICKET_PREFIX } from "./limits.ts";
 import type { MayOpen, Rooms } from "./ports.ts";
 import { TICKET_SECONDS, type Tickets } from "./ticket.ts";
-
-const TICKET_PREFIX = "ticket.";
 
 // Lower case always: the name of the room is compared letter by letter, and one diagram must not get two rooms.
 const params = z.object({ diagramId: z.uuid().toLowerCase() });

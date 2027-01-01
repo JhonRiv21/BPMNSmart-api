@@ -27,7 +27,7 @@ export interface LiveContent {
   ): Promise<
     | { outcome: "saved"; updatedAt: Date }
     | { outcome: "too_often"; seconds: number }
-    | { outcome: "too_large" | "invalid" | "refused" | "no_diagram" | "unavailable" }
+    | { outcome: "too_large" | "incomplete" | "invalid" | "refused" | "no_diagram" | "unavailable" }
   >;
   remove(diagram: DiagramRef): Promise<{ outcome: "removed" | "no_diagram" | "unavailable" }>;
 }

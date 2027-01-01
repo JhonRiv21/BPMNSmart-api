@@ -1,14 +1,14 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { run, tempRepo } from "./temp-repo.ts";
+import { root, run, tempRepo } from "./temp-repo.ts";
 
 describe("contract of the API", () => {
   let repo: ReturnType<typeof tempRepo>;
   const check = () => run(repo.dir, "node", ["scripts/openapi.mjs", "check"]);
   const ROUTES = "src/modules/health/http/health-routes.ts";
   beforeAll(() => {
-    repo = tempRepo(["scripts/openapi.mjs", "src", "docs/openapi", "package.json"]);
+    repo = tempRepo(["scripts/openapi.mjs", "src", "docs/openapi", "docs/room-protocol.json", "package.json"]);
   });
   afterAll(() => repo.remove());
 
@@ -33,6 +33,34 @@ describe("contract of the API", () => {
       expect(status).toBe(1);
       expect(out).toMatch(/^ERROR openapi: .*npm run openapi:generate/);
     });
+  });
+
+  it.each([
+    ["src/rooms/protocol.ts", "type: 101", "type: 105"],
+    ["src/rooms/protocol.ts", "refuses: 2", "refuses: 3"],
+    ["src/rooms/limits.ts", "code: 4009", "code: 4019"],
+    ["src/rooms/limits.ts", "MAX_DOCUMENT_BYTES + 1024", "MAX_DOCUMENT_BYTES + 2048"],
+  ])("stops matching when a number of the room changes (%s: %s)", (file, from, to) => {
+    changing(file, from, to, () => {
+      const { status, out } = check();
+      expect(status).toBe(1);
+      expect(out).toContain("ERROR openapi: docs/room-protocol.json is not what the code says");
+    });
+  });
+
+  it("the protocol in words has the same messages and codes, and no others", () => {
+    const words = readFileSync(path.join(root, "docs/room-protocol.md"), "utf8");
+    const { messages, close } = JSON.parse(readFileSync(path.join(root, "docs/room-protocol.json"), "utf8")) as {
+      messages: Record<string, { type: number; from: string }>;
+      close: Record<string, { code: number; comeBack: string }>;
+    };
+    const rows = (pattern: RegExp) => [...words.matchAll(pattern)].map(([, ...cells]) => cells);
+    expect(rows(/^\| (\d{1,3}) +\| (both|room) /gm)).toEqual(
+      Object.values(messages).map(({ type, from }) => [String(type), from]),
+    );
+    expect(rows(/^\| (\d{4}) \| `(\w+)` +\| (\w+) /gm)).toEqual(
+      Object.entries(close).map(([reason, { code, comeBack }]) => [String(code), reason, comeBack]),
+    );
   });
 
   it("does not let a route forget its session", () => {

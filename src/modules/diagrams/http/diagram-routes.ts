@@ -141,10 +141,12 @@ const saveContent = createRoute({
     400: errorResponse("The id of the diagram is not a UUID, or the content is not a Yjs update"),
     404: missing,
     413: errorResponse(
-      `\`content_too_large\`: more than ${MAX_CONTENT_BYTES} bytes, or the document would be. Nothing changes. A document that is already over the limit only takes what makes it smaller`,
+      `\`content_too_large\`: more than ${MAX_CONTENT_BYTES} bytes, or the document would be. Nothing changes. A document that is already over the limit only takes what makes it smaller or only deletes`,
     ),
     415: badMediaType(BINARY),
-    422: errorResponse("`content_refused`: the room took it and the database does not. Insisting is of no use"),
+    422: errorResponse(
+      "`content_incomplete`: too much of it depends on changes that are not there; send the whole document. Nothing changes. `content_refused`: the room took it and the database does not. Insisting is of no use",
+    ),
     429: {
       ...errorResponse("`too_many_requests`: this diagram was saved too many times within a minute. Nothing changes"),
       headers: z.object({ "Retry-After": z.string().openapi({ description: "Seconds to wait" }) }),
@@ -235,6 +237,8 @@ export const diagramRoutes = (diagrams: DiagramRepository, live: LiveContent) =>
           return c.json({ error: "content_too_large" } satisfies ErrorBody, 413);
         case "invalid":
           return c.json({ error: "invalid_request" } satisfies ErrorBody, 400);
+        case "incomplete":
+          return c.json({ error: "content_incomplete" } satisfies ErrorBody, 422);
         case "refused":
           return c.json({ error: "content_refused" } satisfies ErrorBody, 422);
         case "too_often":

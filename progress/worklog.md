@@ -45,4 +45,5 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - Measured on Cloudflare what it costs a room to wake up: up to 396 ms with 2 MB, and nothing cut off (D34).
 - The audit found that small deletions in a long text took a document over its limit, and that it could never be saved again (D35, D36, D37). Also: contents from before that are not Yjs (D38), limits on saving through the API and coming in (D31), and the owner checked again inside the room (F-008).
 - Looking for cases at random showed another one: of two changes in a row that arrived before the one they depend on, the second was confirmed and not kept. Fixed.
+- The last check found that changes waiting for another that never comes could fill a diagram (D39). The protocol is also in a file for programs (D40).
 - Next: the editor of the web against this room.

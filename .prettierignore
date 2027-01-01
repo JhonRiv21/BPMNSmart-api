@@ -6,6 +6,7 @@ package-lock.json
 
 # Generated
 docs/openapi/*.json
+docs/room-protocol.json
 progress/scenarios.json
 
 test/arch-fixtures/**

@@ -1,6 +1,6 @@
 # The room of a diagram
 
-What a client and the room say to each other. The numbers and texts live in `src/rooms/limits.ts` and `src/rooms/messages.ts`.
+What a client and the room say to each other. The same numbers, for a program to read, are in `docs/room-protocol.json`, which is generated from the code with `npm run openapi:generate`.
 
 ## Getting in
 
@@ -26,29 +26,34 @@ On coming in the room sends 102, then its step 1 to whoever may edit, and 101 if
 
 **"Saved" is `n` equal to the changes sent through this connection.** It means that the room has them in its storage, where they outlive it. The count starts again with each connection: the synchronization sends whatever was left.
 
+**A change that arrives before another it depends on** counts, and is kept, but nobody gets it until the other arrives. The room keeps 64 KiB of those at most, and forgets them when they have waited for an hour. A client that sends its changes in order never leaves any for more than an instant.
+
 ## Is anyone there?
 
-The text `ping` is answered with the text `pong`. They are the only text there is, and the only message that does not wake the room up. Everything else does, and **the time a room is awake is what the free plan runs out of first** (D30). So, in the client:
+The text `ping` is answered with the text `pong`. **The platform answers it, without waking the room up.** They are the only text there is, and any other message does wake it. **The time a room is awake is what the free plan runs out of first** (D30). So, in the client:
 
-- To know that the connection is alive, use `ping`, not awareness.
+- To know that the connection is alive, use `ping`, not awareness: every 30 seconds while the page is visible, and at once when it becomes visible again or the network comes back. Without a `pong` in 10 seconds, take the connection as lost. With the page hidden there is no need.
 - `Awareness` of y-protocols sends its state again every 15 seconds, which would keep the room awake for as long as somebody has the diagram open, doing nothing. Do not send those renewals.
 - Send cursors only when there is somebody else in the room.
 
 ## When the room closes
 
-| Code | Reason | What to do |
-|---|---|---|
-| 1003 | `binary_only` | It sent text other than `ping`. A mistake of the client |
-| 4001 | `message_too_big` | Over 2 MiB and 1 KiB, or over 16 KiB of awareness |
-| 4002 | `room_full` | 50 connections. Try later |
-| 4003 | `document_too_large` | The change would take the document over 2 MiB, and was not taken. Coming back with it ends the same way: first, something has to go. A document that is already over the limit takes whatever makes it smaller, and nothing else |
-| 4004 | `invalid_message` | It is not of the protocol. A mistake of the client |
-| 4005 | `diagram_deleted` | Do not come back |
-| 4006 | `room_restarted` | The room lost changes it had not confirmed. Come back: the synchronization sends them again |
-| 4007 | `read_only` | It sent a change with a ticket that only lets it look |
-| 4008 | `stay_over` | An hour inside. Ask for another ticket and come back |
-| 4009 | `content_unreadable` | What is saved is not a Yjs document. Do not come back: there is nothing to draw until a `PUT` of a good document replaces it |
-| 4010 | `too_often` | More than 60 connections came into the room within a minute. Wait a minute |
+| Code | Reason | Come back? | Why |
+|---|---|---|---|
+| 1003 | `binary_only` | no | It sent text other than `ping`. A mistake of the client |
+| 4001 | `message_too_big` | no | Over 2 MiB and 1 KiB, or over 16 KiB of awareness |
+| 4002 | `room_full` | later | 50 connections |
+| 4003 | `document_too_large` | no | The change would take the document over 2 MiB, and was not taken. Coming back with it ends the same way: first, something has to go. A document that is already over the limit takes whatever makes it smaller or only deletes |
+| 4004 | `invalid_message` | no | It is not of the protocol. A mistake of the client |
+| 4005 | `diagram_deleted` | no | The diagram no longer exists |
+| 4006 | `room_restarted` | now | The room lost changes it had not confirmed: the synchronization sends them again |
+| 4007 | `read_only` | no | It sent a change with a ticket that only lets it look |
+| 4008 | `stay_over` | now | An hour inside |
+| 4009 | `content_unreadable` | no | What is saved is not a Yjs document: there is nothing to draw until a `PUT` of a good document replaces it |
+| 4010 | `too_often` | later | More than 60 connections came into the room within a minute |
+| 4011 | `missing_changes` | now | Over 64 KiB of changes that depend on others the room does not have: the synchronization sends them all |
+
+"now" and "later" are on its own and always with another ticket; "later", after a minute. "no": something has to change first.
 
 Any other code is the network or the platform: come back, with another ticket.
 
@@ -68,6 +73,7 @@ What a `PUT` may answer, besides 200:
 | Answer | Meaning |
 |---|---|
 | 413 `content_too_large` | Nothing changed |
+| 422 `content_incomplete` | Over 64 KiB of it depends on changes that are not there. Nothing changed: send the whole document |
 | 422 `content_refused` | The room took it, and the database does not take the document. Insisting is of no use |
 | 429 `too_many_requests` | More than 12 within a minute through this diagram. Nothing changed. `Retry-After` has the seconds |
 | 503 `service_unavailable` | The room **may have taken it**, and will pass it on. Sending it again is safe: what is already there is not joined twice |

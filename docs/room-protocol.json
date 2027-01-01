@@ -1,0 +1,130 @@
+{
+  "subprotocol": "bpmnsmart.v1",
+  "ticketPrefix": "ticket.",
+  "messages": {
+    "sync": {
+      "type": 0,
+      "from": "both",
+      "content": "a step of y-protocols/sync: a varUint, then a varUint8Array"
+    },
+    "awareness": {
+      "type": 1,
+      "from": "both",
+      "content": "a varUint8Array: an update of y-protocols/awareness"
+    },
+    "queryAwareness": {
+      "type": 3,
+      "from": "both",
+      "content": "nothing"
+    },
+    "stored": {
+      "type": 100,
+      "from": "room",
+      "content": "varUints",
+      "fields": [
+        "changes"
+      ]
+    },
+    "saving": {
+      "type": 101,
+      "from": "room",
+      "content": "varUints",
+      "fields": [
+        "database"
+      ]
+    },
+    "size": {
+      "type": 102,
+      "from": "room",
+      "content": "varUints",
+      "fields": [
+        "bytes",
+        "most"
+      ]
+    }
+  },
+  "syncSteps": {
+    "step1": 0,
+    "step2": 1,
+    "update": 2
+  },
+  "database": {
+    "answers": 0,
+    "doesNotAnswer": 1,
+    "refuses": 2
+  },
+  "ping": {
+    "text": "ping",
+    "answer": "pong",
+    "everyMs": 30000
+  },
+  "close": {
+    "binary_only": {
+      "code": 1003,
+      "comeBack": "no",
+      "when": "it sent text"
+    },
+    "message_too_big": {
+      "code": 4001,
+      "comeBack": "no",
+      "when": "it sent more than 2098176 bytes at once, or more than 16384 of awareness"
+    },
+    "room_full": {
+      "code": 4002,
+      "comeBack": "later",
+      "when": "the room already has 50 connections"
+    },
+    "document_too_large": {
+      "code": 4003,
+      "comeBack": "no",
+      "when": "its change would take the document over 2097152 bytes, and was not taken. Coming back with that change in place ends the same way. Over the limit, only what makes it smaller or only deletes is taken"
+    },
+    "invalid_message": {
+      "code": 4004,
+      "comeBack": "no",
+      "when": "it sent something that is not of the protocol"
+    },
+    "diagram_deleted": {
+      "code": 4005,
+      "comeBack": "no",
+      "when": "the diagram no longer exists. Do not come back"
+    },
+    "room_restarted": {
+      "code": 4006,
+      "comeBack": "now",
+      "when": "the room lost changes it had not confirmed yet. Come back, and the synchronization sends them again"
+    },
+    "read_only": {
+      "code": 4007,
+      "comeBack": "no",
+      "when": "its ticket only lets it look, and it sent a change"
+    },
+    "stay_over": {
+      "code": 4008,
+      "comeBack": "now",
+      "when": "it has been in for 60 minutes. Ask for another ticket"
+    },
+    "content_unreadable": {
+      "code": 4009,
+      "comeBack": "no",
+      "when": "what is saved is not a Yjs document, so there is nothing to draw. A `PUT` of a good one replaces it"
+    },
+    "too_often": {
+      "code": 4010,
+      "comeBack": "later",
+      "when": "more than 60 connections came into the room within a minute. Wait before coming back"
+    },
+    "missing_changes": {
+      "code": 4011,
+      "comeBack": "now",
+      "when": "it sent more than 65536 bytes of changes that depend on others the room does not have. Come back, and the synchronization sends them all"
+    }
+  },
+  "limits": {
+    "messageBytes": 2098176,
+    "awarenessBytes": 16384,
+    "documentBytes": 2097152,
+    "connections": 50,
+    "stayMs": 3600000
+  }
+}
