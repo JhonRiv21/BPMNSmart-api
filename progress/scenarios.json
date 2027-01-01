@@ -1,6 +1,6 @@
 {
   "note": "Generated from the stories by the coordinator. Never edit by hand. Titles are in Spanish, as the stories are.",
-  "total": 92,
+  "total": 106,
   "scenarios": [
     {
       "id": "H00-01",
@@ -799,6 +799,133 @@
         "web"
       ],
       "fingerprint": "e0022c403235133a"
+    },
+    {
+      "id": "H22-01",
+      "story": "H22",
+      "title": "El cambio se guarda solo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "25a5c1f2cda7b4a5"
+    },
+    {
+      "id": "H22-02",
+      "story": "H22",
+      "title": "Cerrar justo después de un cambio no lo pierde",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "725377b5e1cfd3ba"
+    },
+    {
+      "id": "H22-03",
+      "story": "H22",
+      "title": "Sin conexión se sigue trabajando y se guarda al volver",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "ce7ddabafcd85e0b"
+    },
+    {
+      "id": "H22-04",
+      "story": "H22",
+      "title": "Solo entra a la sala quien puede abrir el diagrama",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "a3c751aa618b1e17"
+    },
+    {
+      "id": "H22-05",
+      "story": "H22",
+      "title": "Lo que la sala confirma llega a la base",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "5848695a5824f47a"
+    },
+    {
+      "id": "H22-06",
+      "story": "H22",
+      "title": "Dos conexiones quedan iguales",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "a28c351721928382"
+    },
+    {
+      "id": "H22-07",
+      "story": "H22",
+      "title": "La sala no pierde nada si se duerme o se reinicia",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "76141df304fcee37"
+    },
+    {
+      "id": "H22-08",
+      "story": "H22",
+      "title": "Los cambios se escriben por lotes",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "448d676349ac7d7c"
+    },
+    {
+      "id": "H22-09",
+      "story": "H22",
+      "title": "Un diagrama no crece más allá del tope",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "68e8a6bcc52db3c0"
+    },
+    {
+      "id": "H22-10",
+      "story": "H22",
+      "title": "Borrar un diagrama cierra su sala",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "3ee697ee25ab1d1f"
+    },
+    {
+      "id": "H22-11",
+      "story": "H22",
+      "title": "Guardar por la API y por la sala no se pisan",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "f9cc8e4d666b308b"
+    },
+    {
+      "id": "H22-12",
+      "story": "H22",
+      "title": "Si el servidor no puede guardar, se dice y se reintenta",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "58a5ea5a93507728"
+    },
+    {
+      "id": "H22-13",
+      "story": "H22",
+      "title": "La sesión que vence no corta el trabajo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4e363fa9958684b1"
+    },
+    {
+      "id": "H22-14",
+      "story": "H22",
+      "title": "El pase de la sala vence con el permiso",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "19166e7d096a48f2"
     },
     {
       "id": "H37-01",
