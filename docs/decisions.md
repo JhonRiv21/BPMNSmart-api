@@ -84,3 +84,24 @@ For the deployment: give Hyperdrive the certificate of the project and ask for `
 | 2048 KB | 32 / 53 | 45.5 / 64 |
 
 Checking the session is 0 / 3. Cloudflare logged 314 of the 419 requests, and none of those was cut off; its documentation tolerates going over from time to time, and not as a habit. Where the time goes was not measured. The supposition is that it goes in turning the bytes into text for Postgres and back.
+
+**D28. A room is entered with a ticket that travels in the subprotocol of the WebSocket.** (2026-12-31) A browser cannot send `Authorization` there. In the first message it could not be checked before waking the object; in the address it would stay in logs and in the history. The API signs it with a secret of its own, for one diagram, one person and 60 seconds, and the room takes it once. The Worker checks it before touching the object. Two secrets are accepted at once, so that one can be changed. It replaces what D6 left open. Known limit: Cloudflare does not hide that header. The log it writes for each request is off, which is a setting of `wrangler.jsonc` and not something a test can see on Cloudflare; whoever follows the live log of the account can still see one.
+
+**D29. The content of a diagram has one owner: its room.** (2026-12-31) `GET`, `PUT` and `DELETE` go through it even when nobody is inside, so there is no second way to race with. It brings the content from Postgres the first time, and from then on its own storage is ahead. What `PUT` brings is joined as one more change, and so has to be a Yjs document: it no longer replaces. The price is that each of those requests may wake an object. Deleting goes to Postgres first and then empties the room; if the object dies in between, its next save finds no diagram and finishes the work.
+
+**D30. What the free plan runs out of first is the time rooms are awake.** (2026-12-31) It gives 13,000 GB-s a day to the whole account, and an object counts as 128 MB: **28 hours of awake rooms a day, all of them together.** A room falls asleep 10 seconds after the last thing that happens in it. Measured locally over 6 minutes, with the sockets open all along:
+
+| Somebody… | Changes | Awake | Hours a day the plan gives |
+|---|---|---|---|
+| draws without stopping, a change every 2 to 8 seconds | 68 | 100 % | 28 |
+| draws and thinks, some 5 changes and a pause of 15 to 60 seconds | 35 | 59 % | 48 |
+| only looks | 0 | 3 %, the 10 seconds after coming in | not the limit |
+| only looks, with the renewals of `Awareness` of y-protocols | 0 | 67 % | 42 |
+
+Hours of one diagram, whoever is in it: two people in the same room cost as much as one. They come from a made-up rhythm and from the local runtime; the real figure is in the dashboard of Cloudflare. So nothing in a room waits in memory for more than 2 seconds, what has to happen later is an alarm, awareness touches no storage, and `ping` is answered without waking it. Past the limit, Cloudflare refuses to start objects until midnight UTC: nobody could open a diagram of theirs.
+
+**D31. Written rows are not the limit, with these intervals.** (2026-12-31) Drawing without a pause, a room writes at most 30 batches a minute and some 6 rows more for each minute of saves and alarms: 36. The 28 hours of D30 would take 61,000 of the 100,000 rows of a day. Each batch is one row that is written again, with what changed since the last whole copy; over 64 KB, the whole is written. That a row of the key-value interface counts as one is what the documentation says, and was not measured. Outside this count, each connection is a row or two and each `PUT` up to four: who may send how many is for block B04.
+
+**D32. "Safe" means written in the storage of the room, and the room says so by counting.** (2026-12-31) It tells each connection how many of its changes are written. Messages arrive in order, so the count is enough, and it also covers deletions, which a Yjs state vector does not show. If the object loses its memory with changes nobody was told were safe, it closes those connections with 4006 and the synchronization brings them again.
+
+**D33. A change that takes the document over 2 MiB closes the connection that sent it, with 4003.** (2026-12-31) Refusing only the change would not do: in Yjs, the next ones of that person depend on it. A message may now weigh as much as a whole document, which changes the 1 MiB of D14: a large draft arrives at once.

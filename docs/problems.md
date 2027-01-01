@@ -19,6 +19,9 @@ What got in the way, so nobody trips on it twice.
 - **npm cannot say what to do about a wrong Node.** With `engine-strict` its error only lists versions, and `ignore-scripts` leaves no place for ours. So `npm ci` warns and goes on, and `scripts/lib/node-version.mjs` stops every command with the way out.
 - **Cloudflare hides from its log whatever looks like a long identifier in an address**, a UUID included. The platform probe numbers its requests `c1`, `c2`…
 - **A deleted Hyperdrive configuration keeps its connections to Postgres for a while**: about 20 minutes the one time it was followed to the end (`docs/platform-notes.md`). Over the session pooler of a free project, which has 15 places, creating another one meanwhile fails with `EMAXCONNSESSION`. `npm run platform:probe -- --connections` counts them.
+- **Yjs keeps aside, without telling, a change that depends on another that has not arrived**: no `update` event. Whoever only writes what the event brings loses it. `src/rooms/room-document.ts` looks at what is pending too.
+- **`applyUpdate` of Yjs may fail half way**, with part of the change already in the document. After an error the document is read again from the storage.
+- **The tests cannot take the memory of a room away while it has a write pending**: `evictDurableObject` waits for the timer.
 - **`wrangler hyperdrive create` only takes the address of the database as an argument**, so while the platform probe runs it, other programs of the same machine can see it in the list of processes. It is never printed or logged.
 - **`POST /diagrams` with the `id` of someone else's diagram answers 404, and with a free one, 201.** Whoever already holds a UUID can learn that it is taken, and nothing else. It was asked for that way: the alternative is to change the id the client chose.
 - **`CONNECT` gets a 500 in plain text from the runtime**, before the Worker. It carries no detail.
