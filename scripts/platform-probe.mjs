@@ -121,6 +121,8 @@ const config = {
 };
 
 async function startLocally() {
+  // The rooms of the last rehearsal would still have their documents.
+  rmSync(path.join(DIR, ".wrangler"), { recursive: true, force: true });
   if (target)
     config.hyperdrive = ["SESSION", "DIRECT", "TRANSACTION"].map((origin) => ({
       binding: `HYPERDRIVE_${origin}`,

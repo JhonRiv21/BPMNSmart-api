@@ -72,7 +72,19 @@ async function visit(connect, kilobytes) {
   return `${kilobytes} KB: ${safe} of ${sent} changes confirmed${closed === undefined ? "" : `, closed with ${closed}`}`;
 }
 
-export const visitRooms = (connect) => Promise.all(ROOM_SIZES.map((kilobytes) => visit(connect, kilobytes)));
+// Locally, whoever never said anything sees the close of a room that can sleep some 10 seconds late.
+async function closeOfTheSilent(connect) {
+  const room = "00000000-0000-4000-8000-000000000001";
+  const [silent, other] = [await connect(room), await connect(room)];
+  const started = Date.now();
+  const closed = new Promise((resolve) => silent.addEventListener("close", resolve));
+  other.send("close");
+  const isClosed = await Promise.race([closed.then(() => true), pause(60_000).then(() => false)]);
+  return `whoever never sent anything saw the close ${isClosed ? `in ${Date.now() - started} ms` : "after more than a minute, or never"}`;
+}
+
+export const visitRooms = (connect) =>
+  Promise.all([...ROOM_SIZES.map((kilobytes) => visit(connect, kilobytes)), closeOfTheSilent(connect)]);
 
 const KINDS = {
   "whole awake": "The whole document arrives",

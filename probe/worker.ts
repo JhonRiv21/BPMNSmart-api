@@ -39,6 +39,7 @@ export class ProbeRoom extends DiagramRoom {
     const asksForAll = typeof message !== "string" && message.byteLength === 4;
     this.#note(isLong ? "whole" : asksForAll ? "asked" : "change");
     if (message === "who") sender.send(this.#life);
+    else if (message === "close") for (const socket of this.ctx.getWebSockets()) socket.close(4008, "probe");
     else super.webSocketMessage(sender, message);
   }
 
