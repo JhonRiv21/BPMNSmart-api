@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { createTestHarness } from "wrangler";
 
-const required = (name: "TEST_DATABASE_URL" | "TEST_DATABASE_CONTAINER") => {
+const required = (name: `TEST_${"DATABASE_URL" | "DATABASE_CONTAINER" | "SUPABASE_URL" | "PUBLISHABLE_KEY"}`) => {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is missing: run npm run test:integration`);
   return value;
@@ -10,6 +11,8 @@ const required = (name: "TEST_DATABASE_URL" | "TEST_DATABASE_CONTAINER") => {
 
 export const databaseUrl = required("TEST_DATABASE_URL");
 const container = required("TEST_DATABASE_CONTAINER");
+export const supabaseUrl = required("TEST_SUPABASE_URL");
+export const publishableKey = required("TEST_PUBLISHABLE_KEY");
 export const WEB = "http://127.0.0.1:4910";
 
 // The Worker as it is deployed: bundled from wrangler.jsonc and served by workerd over a real port.
@@ -19,13 +22,86 @@ export async function startWorker({ DATABASE_URL = databaseUrl, ...variables }: 
       {
         configPath: "./wrangler.jsonc",
         secrets: { DATABASE_URL },
-        vars: { WEB_ORIGINS: `${WEB},http://127.0.0.1:4911`, PREPARED_STATEMENTS: "true", ...variables },
+        vars: {
+          AUTH_ISSUER: `${supabaseUrl}/auth/v1`,
+          AUTH_AUDIENCE: "authenticated",
+          WEB_ORIGINS: `${WEB},http://127.0.0.1:4911`,
+          PREPARED_STATEMENTS: "true",
+          ...variables,
+        },
       },
     ],
   });
   const { url } = await server.listen();
   return { server, url };
 }
+
+// Auth and the Data API keep dead connections for a while after a test switches the database off.
+export async function onceItIsBack(ask: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const response = await ask();
+    if (response.status < 500) return response;
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error("Supabase did not come back after the database was switched off");
+}
+
+export interface Person {
+  id: string;
+  email: string;
+  token: string;
+}
+
+// Someone new in the local Supabase, with the session it gives them.
+export async function signUp(): Promise<Person> {
+  const email = `${crypto.randomUUID()}@example.com`;
+  const response = await onceItIsBack(() =>
+    fetch(`${supabaseUrl}/auth/v1/signup`, {
+      method: "POST",
+      headers: { apikey: publishableKey, "content-type": "application/json" },
+      body: JSON.stringify({ email, password: crypto.randomUUID() }),
+    }),
+  );
+  if (!response.ok) throw new Error(`sign up answered ${response.status}: ${await response.text()}`);
+  const { access_token, user } = (await response.json()) as { access_token: string; user: { id: string } };
+  return { id: user.id, email, token: access_token };
+}
+
+export type Call = (method: string, path: string, body?: object | Uint8Array | ReadableStream) => Promise<Response>;
+
+// Calls the API as that person: an object travels as JSON; bytes and streams, as they are.
+export const as =
+  (url: URL, token?: string): Call =>
+  (method, path, body) => {
+    const binary = body instanceof Uint8Array || body instanceof ReadableStream;
+    return fetch(new URL(path, url), {
+      method,
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body ? { "content-type": binary ? "application/octet-stream" : "application/json" } : {}),
+      },
+      ...(body ? { body: binary ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body), duplex: "half" } : {}),
+    } as RequestInit);
+  };
+
+interface Operation {
+  security?: object[];
+  requestBody?: { content: Record<string, object> };
+}
+const contract = JSON.parse(readFileSync("docs/openapi/api.openapi.json", "utf8")) as {
+  paths: Record<string, Record<string, Operation>>;
+};
+// Every route that asks for a session, as the contract tells it, with a body it would accept.
+export const PRIVATE_ROUTES = Object.entries(contract.paths).flatMap(([path, methods]) =>
+  Object.entries(methods)
+    .filter(([, { security }]) => security)
+    .map(([method, { requestBody }]) => {
+      const type = Object.keys(requestBody?.content ?? {})[0];
+      const body = type === undefined ? undefined : type.endsWith("json") ? { title: "Mine now" } : new Uint8Array([9]);
+      return { method: method.toUpperCase(), path, body };
+    }),
+);
 
 export const query = async <Row extends object>(text: string): Promise<Row[]> => {
   const sql = postgres(databaseUrl, { max: 1 });

@@ -1,6 +1,6 @@
 {
   "note": "Generated from the stories by the coordinator. Never edit by hand. Titles are in Spanish, as the stories are.",
-  "total": 9,
+  "total": 85,
   "scenarios": [
     {
       "id": "H00-01",
@@ -47,6 +47,695 @@
         "api"
       ],
       "fingerprint": "9b424691c3f80383"
+    },
+    {
+      "id": "H01-01",
+      "story": "H01",
+      "title": "Desplazar el lienzo con la herramienta de mano",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "3cac87b9efd1619a"
+    },
+    {
+      "id": "H01-02",
+      "story": "H01",
+      "title": "Desplazar manteniendo la barra espaciadora",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "6209c17fba96ece1"
+    },
+    {
+      "id": "H01-03",
+      "story": "H01",
+      "title": "Acercar y alejar alrededor del puntero",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "cf62ece014063a61"
+    },
+    {
+      "id": "H01-04",
+      "story": "H01",
+      "title": "Controles de zoom",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "000d5017775abc6e"
+    },
+    {
+      "id": "H01-05",
+      "story": "H01",
+      "title": "Ajustar a la ventana",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "e0fde31f06735b2d"
+    },
+    {
+      "id": "H01-06",
+      "story": "H01",
+      "title": "La rueda sin Ctrl desplaza",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "ee0bd85fbd2c9273"
+    },
+    {
+      "id": "H02-01",
+      "story": "H02",
+      "title": "La paleta muestra las figuras por familias, con nombre",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4f69d8be4176c606"
+    },
+    {
+      "id": "H02-02",
+      "story": "H02",
+      "title": "Arrastrar una figura al lienzo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "a441533b991a99e2"
+    },
+    {
+      "id": "H02-03",
+      "story": "H02",
+      "title": "Elegir una figura y pulsar en el lienzo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "123392c6a74abefc"
+    },
+    {
+      "id": "H02-04",
+      "story": "H02",
+      "title": "Cada familia se distingue",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "0c6eb83cc4208462"
+    },
+    {
+      "id": "H02-05",
+      "story": "H02",
+      "title": "Cancelar una figura a medio poner",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "2e5b6a1f462bf42d"
+    },
+    {
+      "id": "H02-06",
+      "story": "H02",
+      "title": "La figura se pone donde se suelta, con cualquier zoom",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "00f3d206b97aaecb"
+    },
+    {
+      "id": "H02-07",
+      "story": "H02",
+      "title": "Un subproceso contiene figuras",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "86e542381b5bbbde"
+    },
+    {
+      "id": "H03-01",
+      "story": "H03",
+      "title": "Seleccionar una figura",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "49c5b6baab2f0fdf"
+    },
+    {
+      "id": "H03-02",
+      "story": "H03",
+      "title": "Sumar y quitar de la selección",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "ffdf33a2fda8391e"
+    },
+    {
+      "id": "H03-03",
+      "story": "H03",
+      "title": "Seleccionar con un marco",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c913bfb38d682430"
+    },
+    {
+      "id": "H03-04",
+      "story": "H03",
+      "title": "Mover una figura",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c4245029bdc2d078"
+    },
+    {
+      "id": "H03-05",
+      "story": "H03",
+      "title": "Mover varias a la vez",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "1294427f598436bb"
+    },
+    {
+      "id": "H03-06",
+      "story": "H03",
+      "title": "Redimensionar",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "db7d65204e057bb3"
+    },
+    {
+      "id": "H03-07",
+      "story": "H03",
+      "title": "Borrar",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "fe544fe7f274d70d"
+    },
+    {
+      "id": "H03-08",
+      "story": "H03",
+      "title": "Borrar un subproceso borra lo que contiene",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "d41c5f6dc6365582"
+    },
+    {
+      "id": "H03-09",
+      "story": "H03",
+      "title": "Las teclas no borran mientras escribo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "13e738ded7d8e549"
+    },
+    {
+      "id": "H04-01",
+      "story": "H04",
+      "title": "Conectar desde la figura seleccionada",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "4aefe1b4dce2e8ea"
+    },
+    {
+      "id": "H04-02",
+      "story": "H04",
+      "title": "Conectar con la herramienta de conexión",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "14e87ab0831ebcc9"
+    },
+    {
+      "id": "H04-03",
+      "story": "H04",
+      "title": "El destino válido se anuncia antes de soltar",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "132a975f85a973e2"
+    },
+    {
+      "id": "H04-04",
+      "story": "H04",
+      "title": "Una conexión no permitida no se hace y dice por qué",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "418aed8ddba545eb"
+    },
+    {
+      "id": "H04-05",
+      "story": "H04",
+      "title": "Cada regla tiene su motivo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "34f4dd6af5935bc2"
+    },
+    {
+      "id": "H04-06",
+      "story": "H04",
+      "title": "Soltar en el vacío no deja nada",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "7cedb48fb7a4f8d4"
+    },
+    {
+      "id": "H04-07",
+      "story": "H04",
+      "title": "Seleccionar y borrar un flujo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c1b817d4e3501e16"
+    },
+    {
+      "id": "H04-08",
+      "story": "H04",
+      "title": "La tabla de conexiones responde igual fuera del lienzo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "bdcdc9a800e5543b"
+    },
+    {
+      "id": "H05-01",
+      "story": "H05",
+      "title": "La figura nueva queda lista para escribir",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c6ff59cab61d07b4"
+    },
+    {
+      "id": "H05-02",
+      "story": "H05",
+      "title": "Editar un nombre que ya existe",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "aa9f6144c179353a"
+    },
+    {
+      "id": "H05-03",
+      "story": "H05",
+      "title": "Escape descarta lo escrito",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "d9989b68a074cd7e"
+    },
+    {
+      "id": "H05-04",
+      "story": "H05",
+      "title": "El texto largo se acomoda",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "ac0353e5eb8f1b1a"
+    },
+    {
+      "id": "H05-05",
+      "story": "H05",
+      "title": "Nombrar un flujo",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "a98cbb11a7db7667"
+    },
+    {
+      "id": "H05-06",
+      "story": "H05",
+      "title": "Mover una etiqueta externa",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c8738fbf67d48c31"
+    },
+    {
+      "id": "H05-07",
+      "story": "H05",
+      "title": "Los caracteres especiales se muestran tal cual",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "26a00235ddd65221"
+    },
+    {
+      "id": "H07-01",
+      "story": "H07",
+      "title": "Agregar una tarea a continuación",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "b052f3ab9100a90a"
+    },
+    {
+      "id": "H07-02",
+      "story": "H07",
+      "title": "Dibujar un proceso completo sin tocar la paleta",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "5e2eb76d26f151fa"
+    },
+    {
+      "id": "H07-03",
+      "story": "H07",
+      "title": "Si el sitio está ocupado, no se encima",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "8cc59ca9bfcaa991"
+    },
+    {
+      "id": "H07-04",
+      "story": "H07",
+      "title": "No se ofrece donde no se puede",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "03a00b1df0fa61b0"
+    },
+    {
+      "id": "H07-05",
+      "story": "H07",
+      "title": "Agregar y deshacer es un solo paso",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "90998a5f30ea2472"
+    },
+    {
+      "id": "H08-01",
+      "story": "H08",
+      "title": "Deshacer y rehacer con el teclado",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "37a981f5e71d14d4"
+    },
+    {
+      "id": "H08-02",
+      "story": "H08",
+      "title": "Los botones dicen si hay algo que deshacer",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "fdab6382f37fa3a5"
+    },
+    {
+      "id": "H08-03",
+      "story": "H08",
+      "title": "Un arrastre es un solo paso",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "0173b92bf62743c1"
+    },
+    {
+      "id": "H08-04",
+      "story": "H08",
+      "title": "Varios pasos, en orden",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "599d1d03801247c4"
+    },
+    {
+      "id": "H08-05",
+      "story": "H08",
+      "title": "Un cambio nuevo descarta lo rehacible",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "3ca4574621036469"
+    },
+    {
+      "id": "H08-06",
+      "story": "H08",
+      "title": "Deshacer mientras escribo solo afecta al texto",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "16b20c83f0c2c1ce"
+    },
+    {
+      "id": "H18-01",
+      "story": "H18",
+      "title": "El diagrama sigue ahí al recargar",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "6acdb5918f83213d"
+    },
+    {
+      "id": "H18-02",
+      "story": "H18",
+      "title": "Ponerle título al diagrama",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "37f590c13857ea76"
+    },
+    {
+      "id": "H18-03",
+      "story": "H18",
+      "title": "La aplicación dice dónde está guardado",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "d98be599acbd029d"
+    },
+    {
+      "id": "H18-04",
+      "story": "H18",
+      "title": "Empezar de nuevo pide confirmación",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "3976efa8070262b9"
+    },
+    {
+      "id": "H18-05",
+      "story": "H18",
+      "title": "Si el navegador no deja guardar, se dice",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c88c4397122ef60c"
+    },
+    {
+      "id": "H18-06",
+      "story": "H18",
+      "title": "Un borrador dañado no bloquea el editor",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "a3aee970d3abe8d4"
+    },
+    {
+      "id": "H19-01",
+      "story": "H19",
+      "title": "Entrar con Google",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "c964e2fea71cc739"
+    },
+    {
+      "id": "H19-02",
+      "story": "H19",
+      "title": "Cerrar sesión",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "e840af2b64e522f9"
+    },
+    {
+      "id": "H19-03",
+      "story": "H19",
+      "title": "Volver de Google sin haber entrado",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "fe4f34b3bf28adc5"
+    },
+    {
+      "id": "H19-04",
+      "story": "H19",
+      "title": "La sesión sigue al recargar",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "3dd932fdfc985589"
+    },
+    {
+      "id": "H19-05",
+      "story": "H19",
+      "title": "La API rechaza a quien no demuestra quién es",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "8aed96e96625180b"
+    },
+    {
+      "id": "H19-06",
+      "story": "H19",
+      "title": "La API reconoce a quien tiene sesión",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "fafe4418c80398b5"
+    },
+    {
+      "id": "H19-07",
+      "story": "H19",
+      "title": "La sesión vencida no se queda a medias",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "94d4d4c49898a044"
+    },
+    {
+      "id": "H20-01",
+      "story": "H20",
+      "title": "Crear un diagrama en mi cuenta",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "eb30d34eca51b6ad"
+    },
+    {
+      "id": "H20-02",
+      "story": "H20",
+      "title": "Guardar y volver a abrir",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "78d1c77f5082c02a"
+    },
+    {
+      "id": "H20-03",
+      "story": "H20",
+      "title": "La aplicación dice si hay cambios sin guardar",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "e6fe51bd13958563"
+    },
+    {
+      "id": "H20-04",
+      "story": "H20",
+      "title": "Ver la lista",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "5a5dfc74f47330f2"
+    },
+    {
+      "id": "H20-05",
+      "story": "H20",
+      "title": "Renombrar",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "c53f11c872858ad3"
+    },
+    {
+      "id": "H20-06",
+      "story": "H20",
+      "title": "Borrar",
+      "repos": [
+        "web",
+        "api"
+      ],
+      "fingerprint": "a088dd8c62d992b6"
+    },
+    {
+      "id": "H20-07",
+      "story": "H20",
+      "title": "Nadie más ve mis diagramas",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "647236b5f14720ed"
+    },
+    {
+      "id": "H20-08",
+      "story": "H20",
+      "title": "Abrir una dirección que no existe o no es mía",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "f62e090aa104a15b"
+    },
+    {
+      "id": "H20-09",
+      "story": "H20",
+      "title": "La API no acepta contenido ni títulos fuera de los topes",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "02e4c059cb2c7481"
+    },
+    {
+      "id": "H20-10",
+      "story": "H20",
+      "title": "Si no se pudo guardar, se dice y no se pierde nada",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "bc5415d9337d0799"
+    },
+    {
+      "id": "H20-11",
+      "story": "H20",
+      "title": "Sin sesión no hay lista",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "9e33bb3d2e852827"
+    },
+    {
+      "id": "H20-12",
+      "story": "H20",
+      "title": "Borrar un diagrama borra su contenido",
+      "repos": [
+        "api"
+      ],
+      "fingerprint": "d7383f3b0f117d37"
+    },
+    {
+      "id": "H21-01",
+      "story": "H21",
+      "title": "Guardar el borrador en mi cuenta",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "48d4edde8d43efaa"
+    },
+    {
+      "id": "H21-02",
+      "story": "H21",
+      "title": "Si falla, el borrador no se pierde",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "34aaa50a2d6a2001"
+    },
+    {
+      "id": "H21-03",
+      "story": "H21",
+      "title": "Un borrador vacío no se ofrece",
+      "repos": [
+        "web"
+      ],
+      "fingerprint": "e0022c403235133a"
     },
     {
       "id": "H37-01",

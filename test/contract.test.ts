@@ -28,10 +28,28 @@ describe("contract of the API", () => {
   });
 
   it("stops matching when a route changes", () => {
-    changing(ROUTES, 'path: "/health"', 'path: "/healthz"', () => {
+    changing(ROUTES, "The database answered", "The database spoke", () => {
       const { status, out } = check();
       expect(status).toBe(1);
       expect(out).toMatch(/^ERROR openapi: .*npm run openapi:generate/);
+    });
+  });
+
+  it("does not let a route forget its session", () => {
+    changing("src/modules/auth/http/me-routes.ts", "  ...privateRoute,\n", "", () => {
+      expect(check().out).toContain("ERROR openapi: GET /me does not declare its session");
+    });
+  });
+
+  it("does not let a public route go unlisted", () => {
+    changing("src/api.ts", '["GET /health", ', "[", () => {
+      expect(check().out).toContain("ERROR openapi: GET /health does not declare its session");
+    });
+  });
+
+  it("does not keep a public route that is gone", () => {
+    changing("src/api.ts", '["GET /health", ', '["GET /health", "GET /old", ', () => {
+      expect(check().out).toContain("ERROR openapi: GET /old is in PUBLIC_ROUTES and does not exist");
     });
   });
 

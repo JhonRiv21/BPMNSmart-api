@@ -5,16 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { completeDevVars } from "./lib/dev-vars.mjs";
 import { stopApi, PID } from "./lib/dev-process.mjs";
-import {
-  API_PORT,
-  databaseUrl,
-  DEV,
-  ensureNetwork,
-  freePort,
-  migrate,
-  startDatabase,
-  writeStack,
-} from "./lib/stack.mjs";
+import { API_PORT, addresses, DEV, ensureNetwork, freePort, migrate, startSupabase, writeStack } from "./lib/stack.mjs";
 import { report, run, seconds } from "./lib/steps.mjs";
 import { foreignVolumes, noteNewVolumes, volumesOf } from "./lib/volumes.mjs";
 
@@ -46,7 +37,7 @@ try {
     }`,
   );
 }
-const database = await startDatabase("dev", DEV);
+const database = await startSupabase("dev", DEV);
 noteNewVolumes(DEV, volumes);
 await must(database);
 if (foreignVolumes(DEV).length > 0)
@@ -54,7 +45,10 @@ if (foreignVolumes(DEV).length > 0)
     `note  the data of ${DEV.project} was created by another copy of the repo; BPMNSMART_STACK gives this one its own`,
   );
 await must(migrate("dev", DEV));
-const added = completeDevVars(".dev.vars", databaseUrl(DEV));
+const { databaseUrl, supabaseUrl, publishableKey } = addresses(DEV);
+const added = completeDevVars(".dev.vars", databaseUrl);
+// What the web needs to sign in locally. The key is made to be seen by browsers.
+console.log(`ok    auth ${supabaseUrl} · publishable key ${publishableKey}`);
 console.log(`ok    .dev.vars: ${added.length > 0 ? `added ${added.join(", ")}` : "complete"}`);
 
 await stopApi();

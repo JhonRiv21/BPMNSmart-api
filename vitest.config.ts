@@ -13,6 +13,8 @@ export default defineConfig({
             miniflare: {
               // Nobody listens there: these tests never reach a database.
               bindings: {
+                AUTH_AUDIENCE: "authenticated",
+                AUTH_ISSUER: "http://127.0.0.1:1/auth/v1",
                 DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
                 PREPARED_STATEMENTS: "true",
                 WEB_ORIGINS: "http://127.0.0.1:4910,http://127.0.0.1:4911",

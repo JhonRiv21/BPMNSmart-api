@@ -4,5 +4,8 @@
 DATABASE_URL="postgres://database.invalid:5432/postgres"
 # "false" when the database is behind a pooler in transaction mode.
 PREPARED_STATEMENTS="true"
+# Who signs the sessions: https://<project>.supabase.co/auth/v1 on a hosted project.
+AUTH_ISSUER="http://127.0.0.1:4932/auth/v1"
+AUTH_AUDIENCE="authenticated"
 # Origins the browser may call from, separated by commas. A wildcard is refused.
 WEB_ORIGINS="http://127.0.0.1:4910,http://127.0.0.1:4911"

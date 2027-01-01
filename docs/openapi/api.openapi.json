@@ -6,6 +6,14 @@
     "description": "Every error is `{ \"error\": \"<code>\" }`. A path that is not listed here answers 404 `not_found`."
   },
   "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "The access token of Supabase Auth."
+      }
+    },
     "schemas": {
       "HealthOk": {
         "type": "object",
@@ -27,11 +35,16 @@
           "error": {
             "type": "string",
             "enum": [
+              "content_too_large",
+              "diagram_limit_reached",
               "internal_error",
               "invalid_request",
               "method_not_allowed",
               "not_found",
               "origin_not_allowed",
+              "service_unavailable",
+              "unauthorized",
+              "unsupported_media_type",
               "upgrade_required"
             ]
           }
@@ -59,6 +72,18 @@
         "required": [
           "status",
           "component"
+        ]
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
         ]
       }
     },
@@ -105,6 +130,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthUnavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Who the session belongs to",
+        "responses": {
+          "200": {
+            "description": "The id of the person, and nothing else about them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "There is no valid session. It never says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists and does not take that method; `Allow` lists the ones it takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something failed inside. The detail stays in the log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Something the API needs does not answer. Worth trying again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

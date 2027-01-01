@@ -1,4 +1,4 @@
-// Local Postgres through the Supabase CLI. Two stacks that never touch each other: the one of development keeps its
+// Local Supabase (Postgres, Auth and the Data API) through its CLI. Two stacks that never touch each other: the one of development keeps its
 // data; the one of the tests is born empty on each run, and a test may switch it off.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -45,8 +45,12 @@ export function ensureNetwork(stack) {
   }
 }
 
-export const startDatabase = (folder, stack) =>
-  run(folder, "database", SUPABASE, ["db", "start", "--network-id", stack.project, ...flags(stack)], { env: ENV });
+// Everything it would start on its own and nothing here uses.
+const UNUSED = "realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor";
+export const startSupabase = (folder, stack) =>
+  run(folder, "supabase", SUPABASE, ["start", "-x", UNUSED, "--network-id", stack.project, ...flags(stack)], {
+    env: ENV,
+  });
 
 export const migrate = (folder, stack) =>
   run(folder, "migrations", SUPABASE, ["migration", "up", ...flags(stack)], { env: ENV });
@@ -63,12 +67,16 @@ export async function stopDatabase(folder, stack, { wipe }) {
   return result;
 }
 
-export function databaseUrl(stack) {
+// Where each thing answers, and the key a browser may hold. It leaves out the ones that are secret.
+export function addresses(stack) {
   const args = ["status", "-o", "env", ...flags(stack)];
   const text = execFileSync(SUPABASE, args, { ...quiet, env: { ...process.env, ...ENV } });
-  const url = /^DB_URL="?([^"\n]+)"?$/m.exec(text)?.[1];
-  if (!url || new URL(url).hostname !== "127.0.0.1") throw new Error("the local database has no local address");
-  return url;
+  const read = (name) => new RegExp(`^${name}="?([^"\\n]+)"?$`, "m").exec(text)?.[1] ?? "";
+  const [databaseUrl, supabaseUrl] = ["DB_URL", "API_URL"].map(read);
+  for (const url of [databaseUrl, supabaseUrl])
+    if (!URL.canParse(url) || new URL(url).hostname !== "127.0.0.1")
+      throw new Error("the local Supabase has no local address");
+  return { databaseUrl, supabaseUrl, publishableKey: read("PUBLISHABLE_KEY") };
 }
 
 // What the CLI reads: supabase/ of this repo, under the name of the stack and, if they are given, on other ports.
@@ -77,11 +85,16 @@ export function writeStack(stack, ports = {}) {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
   cpSync("supabase/migrations", path.join(target, "migrations"), { recursive: true });
-  let config = readFileSync("supabase/config.toml", "utf8").replace(
-    /^project_id = .*$/m,
-    `project_id = "${stack.project}"`,
-  );
-  for (const [name, port] of Object.entries(ports))
-    config = config.replace(new RegExp(`^${name} = .*$`, "m"), `${name} = ${port}`);
+  let section = "";
+  const config = readFileSync("supabase/config.toml", "utf8")
+    .replace(/^project_id = .*$/m, `project_id = "${stack.project}"`)
+    .split("\n")
+    .map((line) => {
+      section = /^\[([\w.]+)\]/.exec(line)?.[1] ?? section;
+      const name = /^(\w+) = /.exec(line)?.[1];
+      const port = ports[`${section}.${name}`];
+      return port === undefined ? line : `${name} = ${port}`;
+    })
+    .join("\n");
   writeFileSync(path.join(target, "config.toml"), config);
 }

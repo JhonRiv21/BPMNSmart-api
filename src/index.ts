@@ -22,6 +22,7 @@ function apiFor(env: Env) {
 function build(env: Env) {
   const config = loadConfig(env);
   return createApi({
+    auth: config.auth,
     database: createPostgresDatabase({ url: config.databaseUrl, preparedStatements: config.preparedStatements }),
     enterRoom: (diagramId, request) => env.ROOMS.getByName(diagramId).fetch(request),
     logger,

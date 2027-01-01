@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { DatabaseUnavailableError, type Database, type Sql } from "./database.ts";
+import { DatabaseUnavailableError, type Database, type Sql, type SqlValue } from "./database.ts";
 
 const TIMEOUT_SECONDS = 3;
 
@@ -9,32 +9,46 @@ export interface PostgresOptions {
 }
 
 export function createPostgresDatabase({ url, preparedStatements }: PostgresOptions): Database {
+  const connected = async <T>(work: (client: postgres.Sql) => Promise<T>): Promise<T> => {
+    const client = postgres(url, {
+      max: 1,
+      prepare: preparedStatements,
+      // Saves a round trip per connection. Turn it on when a query first sends or reads an array.
+      fetch_types: false,
+      connect_timeout: TIMEOUT_SECONDS,
+      query_timeout: TIMEOUT_SECONDS,
+      cancel_timeout: 1,
+      // By default notices go to the console, outside the logger.
+      onnotice: () => undefined,
+    });
+    try {
+      return await work(client);
+    } catch (error) {
+      throw isUnavailable(error) ? new DatabaseUnavailableError(codeOf(error)) : error;
+    } finally {
+      await client.end({ timeout: 1 });
+    }
+  };
   return {
-    async use(work) {
-      const client = postgres(url, {
-        max: 1,
-        prepare: preparedStatements,
-        // Saves a round trip per connection. Turn it on when a query first sends or reads an array.
-        fetch_types: false,
-        connect_timeout: TIMEOUT_SECONDS,
-        query_timeout: TIMEOUT_SECONDS,
-        cancel_timeout: 1,
-        // By default notices go to the console, outside the logger.
-        onnotice: () => undefined,
-      });
-      const sql: Sql = async <Row extends object>(strings: TemplateStringsArray, ...values: Parameters<Sql>[1][]) => [
-        ...(await client<Row[]>(strings, ...values)),
-      ];
-      try {
-        return await work(sql);
-      } catch (error) {
-        throw isUnavailable(error) ? new DatabaseUnavailableError(codeOf(error)) : error;
-      } finally {
-        await client.end({ timeout: 1 });
-      }
-    },
+    use: (work) => connected((client) => work(templateOf(client))),
+    transaction: <T>(work: (sql: Sql) => Promise<T>) =>
+      connected(async (client) => {
+        // Kept apart because the type of begin() unwraps arrays of promises, which a T may be.
+        let result: { value: T } | undefined;
+        await client.begin(async (transaction) => {
+          result = { value: await work(templateOf(transaction)) };
+        });
+        if (!result) throw new Error("The transaction ended without a result");
+        return result.value;
+      }),
   };
 }
+
+const templateOf =
+  (client: postgres.Sql | postgres.TransactionSql): Sql =>
+  async <Row extends object>(strings: TemplateStringsArray, ...values: SqlValue[]) => [
+    ...(await client<Row[]>(strings, ...values)),
+  ];
 
 const codeOf = (error: unknown) =>
   error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "UNKNOWN";
