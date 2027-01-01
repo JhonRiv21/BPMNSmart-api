@@ -9,7 +9,9 @@ import { DiagramRoom } from "../src/rooms/diagram-room.ts";
 
 interface Env {
   ROOMS: DurableObjectNamespace<ProbeRoom>;
-  HYPERDRIVE?: Hyperdrive;
+  HYPERDRIVE_SESSION?: Hyperdrive;
+  HYPERDRIVE_DIRECT?: Hyperdrive;
+  HYPERDRIVE_TRANSACTION?: Hyperdrive;
   POOLER_URL?: string;
   PROBE_SECRET: string;
   JWKS: string;
@@ -48,8 +50,12 @@ const overPostgres = (database: Database): Route => ({
 });
 
 function routeOf(name: string, env: Env): Route | undefined {
-  if (name === "hyperdrive" && env.HYPERDRIVE)
-    return overPostgres(createPostgresDatabase({ url: env.HYPERDRIVE.connectionString, preparedStatements: true }));
+  const through = (hyperdrive: Hyperdrive | undefined, preparedStatements: boolean) =>
+    hyperdrive && overPostgres(createPostgresDatabase({ url: hyperdrive.connectionString, preparedStatements }));
+  if (name === "session") return through(env.HYPERDRIVE_SESSION, true);
+  if (name === "direct") return through(env.HYPERDRIVE_DIRECT, true);
+  // The pooler in that mode does not take them.
+  if (name === "transaction") return through(env.HYPERDRIVE_TRANSACTION, false);
   if (name === "pooler" && env.POOLER_URL)
     return overPostgres(createPostgresDatabase({ url: env.POOLER_URL, preparedStatements: false }));
   return undefined;
@@ -63,7 +69,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
   const size = Number(searchParams.get("size") ?? 0);
   if (name === "nothing") return Response.json({ ok: true });
   if (name === "room") return env.ROOMS.getByName(operation).fetch(request);
-  if (name === "session") {
+  if (name === "token") {
     verifier ??= createJwksVerifier({
       issuer: "https://issuer.invalid",
       audience: "probe",
@@ -90,8 +96,13 @@ export default {
     try {
       return await answer(request, env);
     } catch (error) {
-      // Its class and its code: the message of a driver names hosts and users.
-      return Response.json({ ok: false, error: describeError(error) }, { status: 500 });
+      // Its class and its code: the message of a driver names hosts and users. The pooler uses one code for everything,
+      // so the case that matters here is told apart.
+      const full = error instanceof Error && /max ?clients/i.test(error.message);
+      return Response.json(
+        { ok: false, error: { ...describeError(error), ...(full ? { errorCode: "POOLER_FULL" } : {}) } },
+        { status: 500 },
+      );
     }
   },
 } satisfies ExportedHandler<Env>;

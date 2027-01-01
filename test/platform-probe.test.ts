@@ -21,11 +21,27 @@ const evaluate = (code: string, env: object = {}) => {
 const READ = "const t = p.readPlatform({ SUPABASE_POOLER_URL: process.env.U });";
 
 describe("what the platform probe is given", () => {
-  it("one address is enough for both routes", () => {
+  it("one address is enough for every route", () => {
     const { out } = evaluate(`${READ} console.log(JSON.stringify(t));`, { U: pooler() });
     const target = JSON.parse(out) as Record<string, string>;
+    const direct = new URL(target["directUrl"] ?? "");
+    expect([direct.hostname, direct.port, direct.username]).toEqual(["db.abcdefghij.supabase.co", "5432", "postgres"]);
     expect(new URL(target["sessionUrl"] ?? "").port).toBe("5432");
     expect(new URL(target["transactionUrl"] ?? "").port).toBe("6543");
+  });
+
+  it.each([
+    ["with symbols, as it was pasted", "?a/b#c@d:e%", "?a/b#c@d:e%"],
+    ["already encoded", "%3Fa%2Fb", "?a/b"],
+    ["plain", "abc-123", "abc-123"],
+  ])("a password %s arrives whole", (_what, password, expected) => {
+    const code = `${READ} const u = new URL(t.transactionUrl); console.log(JSON.stringify([decodeURIComponent(u.password), u.port, u.hostname]));
+      console.log(p.redact(process.env.U, p.secretsOf(t)));`;
+    const [parts = "", hidden] = evaluate(code, { U: pooler({ password }) })
+      .out.trim()
+      .split("\n");
+    expect(JSON.parse(parts)).toEqual([expected, "6543", "aws-0-nowhere.pooler.supabase.com"]);
+    expect(hidden).not.toContain(password);
   });
 
   it.each([
@@ -44,7 +60,7 @@ describe("what the platform probe is given", () => {
 it("nothing it was given comes out of it", () => {
   const code = `${READ}
     const s = p.secretsOf(t, ["run-secret"]);
-    console.log(p.redact([t.sessionUrl, t.transactionUrl, "https://abcdefghij.supabase.co", "pass p@ss-hunter2",
+    console.log(p.redact([t.sessionUrl, t.transactionUrl, t.directUrl, "https://abcdefghij.supabase.co", "pass p@ss-hunter2",
       "user postgres.abcdefghij at aws-0-nowhere.pooler.supabase.com", "run-secret"].join("\\n"), s));`;
   const { out } = evaluate(code, { U: pooler() });
   expect(out.split("\n").length).toBeGreaterThan(5);
@@ -58,7 +74,19 @@ it("the report tells the calls that failed, and why", () => {
     { status: 500, error: "DatabaseUnavailableError TLS" },
   ];
   const { out } = evaluate(`console.log(p.lineOf({ name: "x", calls: ${JSON.stringify(calls)} }));`);
-  expect(out.trim()).toBe("| x | 2 of 3 (DatabaseUnavailableError TLS) | 20 / 30 | 3 / 4 |");
+  expect(out.trim()).toBe("| x | 2 of 3 (DatabaseUnavailableError TLS) | 20 / 30 | 3 / 4 (2) |");
+});
+
+it("knows when an earlier run still holds connections", () => {
+  const repo = tempRepo(["scripts/lib/connections.mjs"]);
+  repo.write(
+    "run.mjs",
+    `import { areOurs } from "./scripts/lib/connections.mjs";
+     console.log(["pg_net 1", "Supavisor 1, pg_net 1", "pg_net 1, postgres.js 15", "Supavisor 15, pg_net 1"].map(areOurs).join());`,
+  );
+  const { out } = run(repo.dir, "node", ["run.mjs"]);
+  repo.remove();
+  expect(out.trim()).toBe("false,false,true,true");
 });
 
 it("the log is read whole however it is cut", () => {

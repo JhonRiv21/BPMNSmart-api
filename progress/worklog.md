@@ -27,3 +27,5 @@ Short. What was done, what did not work, what is next. Newest at the end.
 - The platform probe is written and rehearsed locally. It has not run on Cloudflare: it needs `.env.platform` and `wrangler login`, which are the owner's.
 - Measured locally, saving or reading 2 MiB takes some 70 to 85 ms of CPU, and the free plan gives 10. To be measured on Cloudflare before deciding anything.
 - Next: run the probe, write the production route in `docs/decisions.md`, audit.
+- The probe ran on Cloudflare: the production route is proposed in D26 and the CPU of large diagrams is open in D27. Nothing was left behind.
+- The findings of the audit are fixed. Next: the owner decides D24, D26 and D27.

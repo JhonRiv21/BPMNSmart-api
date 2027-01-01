@@ -43,7 +43,7 @@ else if (command === "hyperdrive list") {
   save();
 }
 `;
-const OTHERS = { ["b".repeat(32)]: "bpmnsmart-api-probe-of-someone", ["c".repeat(32)]: "another" };
+const OTHERS = { ["b".repeat(32)]: "bpmnsmart-api-probe-session-of-someone", ["c".repeat(32)]: "another" };
 
 describe("the platform probe, with a wrangler that has no account", () => {
   let repo: ReturnType<typeof tempRepo>;
@@ -95,14 +95,14 @@ describe("the platform probe, with a wrangler that has no account", () => {
 
   it("goes on without Hyperdrive when it is refused, and does not repeat the address", async () => {
     const { out } = await start({ FAILS: "hyperdrive create,deploy" }).ended;
-    expect(out).toContain("ERROR hyperdrive: it could not be created");
+    expect(out).toContain("ERROR hyperdrive session: it could not be created");
     expectClean(out);
   });
 
   it("deletes what an interrupted run left, and nothing with a similar name", async () => {
     repo.write(
       "cloud.json",
-      JSON.stringify({ hyperdrive: { ...OTHERS, ["d".repeat(32)]: "bpmnsmart-api-probe" }, worker: false }),
+      JSON.stringify({ hyperdrive: { ...OTHERS, ["d".repeat(32)]: "bpmnsmart-api-probe-direct" }, worker: false }),
     );
     expectClean((await start({ FAILS: "deploy" }).ended).out);
   });
@@ -121,7 +121,7 @@ describe("the platform probe, with a wrangler that has no account", () => {
     const { code, out } = await start({ FAILS: "address,delete,hyperdrive delete" }).ended;
     expect(code).toBe(1);
     expect(out).toMatch(
-      /ERROR still there: the Worker bpmnsmart-api-probe .*; the Hyperdrive configuration bpmnsmart-api-probe/,
+      /ERROR still there: the Worker bpmnsmart-api-probe .*; the Hyperdrive configurations bpmnsmart-api-probe/,
     );
     expect(out).not.toContain("everything created was deleted");
   });

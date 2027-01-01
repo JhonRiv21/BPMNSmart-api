@@ -2,6 +2,7 @@
 // Which way from a Worker to Supabase works, and what each one costs on Cloudflare. It deploys a Worker of its own,
 // measures, deletes everything it created and writes docs/platform-probe.md, without any address or key.
 //   npm run platform:probe               on Cloudflare and the hosted project, with .env.platform and `wrangler login`
+//   npm run platform:probe -- --connections   only counts the connections that are open
 //   npm run platform:probe -- --local    a rehearsal against `npm run dev:up`: no account, no CPU, no report
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -10,6 +11,7 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { eventReader, lineOf, PROBE, readPlatform, redact, secretsOf } from "./lib/platform.mjs";
+import { areOurs, connectionsOf, waitForRelease } from "./lib/connections.mjs";
 import { createDeployment } from "./lib/probe-deployment.mjs";
 import { addresses, DEV, freePort } from "./lib/stack.mjs";
 import { seconds } from "./lib/steps.mjs";
@@ -51,7 +53,7 @@ const account = local ? "" : (parseEnv(readFileSync(".env.platform", "utf8")).CL
 
 function localTarget() {
   const { databaseUrl } = addresses(DEV);
-  return { sessionUrl: databaseUrl, transactionUrl: databaseUrl };
+  return { sessionUrl: databaseUrl, transactionUrl: databaseUrl, directUrl: databaseUrl };
 }
 
 const environment = {
@@ -75,6 +77,13 @@ const wrangler = (...args) =>
   });
 
 const children = [];
+// Only looks: to know whether something is still holding connections.
+if (process.argv.includes("--connections")) {
+  const { total, by } = await connectionsOf(target.transactionUrl);
+  say(`connections of our user: ${total ?? "?"} (${by})`);
+  process.exit(total === null ? 1 : 0);
+}
+
 // Before anything is created.
 if (!local) {
   const who = await wrangler("whoami");
@@ -105,7 +114,11 @@ const config = {
 };
 
 async function startLocally() {
-  config.hyperdrive = [{ binding: "HYPERDRIVE", id: "local", localConnectionString: target.sessionUrl }];
+  config.hyperdrive = ["SESSION", "DIRECT", "TRANSACTION"].map((origin) => ({
+    binding: `HYPERDRIVE_${origin}`,
+    id: origin.toLowerCase(),
+    localConnectionString: target.sessionUrl,
+  }));
   writeFileSync(CONFIG, JSON.stringify(config));
   writeFileSync(
     path.join(DIR, ".dev.vars"),
@@ -135,7 +148,7 @@ const deployment = createDeployment({
   configFile: CONFIG,
   values,
   secretsFile: SECRETS,
-  databaseUrl: target.sessionUrl,
+  origins: { session: target.sessionUrl, direct: target.directUrl, transaction: target.transactionUrl },
   say,
 });
 let leftovers = [];
@@ -259,13 +272,28 @@ async function hibernation() {
 }
 const { WebSocket: WebSocketWithHeaders } = await import("ws");
 
+// The last one without Hyperdrive in between.
 const ROUTES = [
-  ["hyperdrive", "(a) Hyperdrive → session pooler"],
-  ["pooler", "(b) TCP → transaction pooler, `prepare: false`"],
+  ["session", "Hyperdrive → session pooler"],
+  ["direct", "Hyperdrive → direct connection"],
+  ["transaction", "Hyperdrive → transaction pooler, `prepare: false`"],
+  ["pooler", "TCP → transaction pooler, `prepare: false`"],
 ];
+// Who else is connected does not matter in the rehearsal, and the tests have nobody to ask.
+const watches = !local && !process.env.PROBE_WRANGLER;
+const look = () => connectionsOf(target.transactionUrl);
+const releases = [];
 let finished = false;
+let before = { total: null, by: "" };
 let room = "";
 try {
+  if (watches) before = await look();
+  for (let attempt = 0; attempt < 60 && areOurs(before.by); attempt += 1) {
+    if (attempt === 0) say(`note  an earlier run still holds connections (${before.by}): waiting for them to go`);
+    await pause(30_000);
+    before = await look();
+  }
+  if (watches) say(`note  connections of our user before starting: ${before.total ?? "?"} (${before.by})`);
   if (local) base = await startLocally();
   else {
     base = await deployment.deploy();
@@ -281,22 +309,38 @@ try {
   // The room waits on its own while the rest is measured.
   const waiting = hibernation();
   await measure("Nothing: the cost of answering", "nothing");
-  await measure("Checking a session", "session");
+  await measure("Checking a session", "token");
   for (const [route, label] of ROUTES) {
+    if (deployment.refused[route]) continue;
     await measure(`${label}: first query`, `${route}/ping`, { times: 1 });
-    const works = await measure(`${label}: next ones`, `${route}/ping`);
-    await measure(`${label}: 20 at once`, `${route}/ping`, { times: 20, atOnce: true });
     // One that does not even answer a query is not worth the wait.
-    if (!works) continue;
-    for (const kb of SIZES) {
-      const size = kb * 1024;
-      await measure(`${label}: save ${kb} KB`, `${route}/save`, { times: 5, body: new Uint8Array(size).fill(0xab) });
-      await measure(`${label}: read ${kb} KB`, `${route}/read`, { times: 5, size });
+    if (await measure(`${label}: next ones`, `${route}/ping`, { times: route === "pooler" ? 5 : 30 })) {
+      for (const times of [20, 50])
+        await measure(`${label}: ${times} at once`, `${route}/ping`, { times, atOnce: true });
+      for (const kb of SIZES) {
+        const size = kb * 1024;
+        await measure(`${label}: save ${kb} KB`, `${route}/save`, { times: 10, body: new Uint8Array(size).fill(0xab) });
+        await measure(`${label}: read ${kb} KB`, `${route}/read`, { times: 10, size });
+      }
+      await measure(`${label}: 20 at once again`, `${route}/ping`, { times: 20, atOnce: true });
     }
+    if (route === "pooler" || !watches) continue;
+    const open = await look();
+    const deleted = await deployment.deleteOrigin(route);
+    const { from, to, seconds: took } = await waitForRelease(look, before.total ?? 0);
+    const text = `${label}: ${open.total ?? "?"} open while in use, ${from ?? "?"} just after deleting it${deleted ? "" : " (it could not be deleted)"}, ${took === null ? `still ${to ?? "?"} after 25 minutes` : `back to ${to} in ${took} s`}`;
+    releases.push(text);
+    say(`ok    ${text}`);
   }
   room = await waiting;
-  if (!local) await pause(8_000);
-  finished = true;
+  if (!local) await pause(15_000);
+  // Without any of them there is nothing to compare, and the report that there is stays.
+  const answered = results.filter(
+    ({ name, calls }) => name.includes("next ones") && calls.every((c) => c.status === 200),
+  );
+  finished = answered.length > 0;
+  if (!finished)
+    say("ERROR no way to the database worked: there is no report, and what was measured is only shown here");
 } catch (error) {
   say(`ERROR ${error.message}`);
 } finally {
@@ -319,9 +363,19 @@ if (finished && !local) {
 
 What \`npm run platform:probe\` measured on Cloudflare (free plan) against a hosted Supabase project, on ${new Date().toISOString().slice(0, 10)}. Generated: run it again instead of editing it. What was decided with it is in \`docs/decisions.md\`.
 
-Each cell is the median and the worst. "Database" is the time the Worker waited for the query, connection included. "CPU" is what Cloudflare reported for the request (${seen} of ${results.flatMap((r) => r.calls).length} came in its log); the free plan allows 10 ms. Saving and reading send the bytes to the database and back without storing them.
+Each cell is the median and the worst; for the CPU, with how many requests it comes from, because the log does not bring them all. "Database" is the time the Worker waited for the query, connection included. "CPU" is what Cloudflare reported for the request (${seen} of ${results.flatMap((r) => r.calls).length} came in its log); the free plan allows 10 ms. Saving and reading send the bytes to the database and back without storing them.
 
 ${table}
+
+Every Hyperdrive configuration was limited to 10 connections to its origin.${Object.entries(deployment.refused)
+    .map(([origin, why]) => ` **${origin}** could not be created: ${why}`)
+    .join("")}
+
+## How long the connections take to go
+
+Connections of our user that Postgres counted, ${before.total ?? "?"} before starting.
+
+${releases.map((text) => `- ${text}.`).join("\n")}
 
 ## Does a room hibernate on the free plan?
 
@@ -329,12 +383,12 @@ ${room}
 
 ## What it does not prove
 
-- **Who is on the other side of the database.** Supabase signs the certificate of its pooler with an authority of its own. Hyperdrive was created without asking for a check, so it encrypts and trusts whoever answers. To check it: download the certificate of the project (Database settings → SSL), upload it with \`npx wrangler cert upload certificate-authority\`, and create the configuration with \`--ca-certificate-id\` and \`--sslmode verify-full\`. Route (b) is always checked by Workers against the public authorities, and there is no way to add one.
+- **Who is on the other side of the database.** Supabase signs the certificate of its pooler with an authority of its own. Hyperdrive was created without asking for a check, so it encrypts and trusts whoever answers. To check it, the certificate of the project goes to Cloudflare and the configuration asks for \`verify-full\`: https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/. Plain TCP is always checked by Workers against the public authorities, and there is no way to add one.
 - **A cold start in general.** "First query" is one sample.
 
 ## What was left behind
 
-${leftovers.length === 0 ? "Nothing: the Worker and the Hyperdrive configuration were deleted, and nothing was written to the database." : leftovers.join("\n")}
+${leftovers.length === 0 ? "Nothing: the Worker and the Hyperdrive configurations were deleted, and nothing was written to the database." : leftovers.join("\n")}
 `;
   writeFileSync("docs/platform-probe.md", redact(report, hidden));
 }

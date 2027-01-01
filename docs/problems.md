@@ -19,6 +19,7 @@ What got in the way, so nobody trips on it twice.
 - **A WebSocket message above 32 MiB is closed by the runtime with 1009**, about 10 seconds later, before the room sees it.
 - **npm cannot say what to do about a wrong Node.** With `engine-strict` its error only lists versions, and `ignore-scripts` leaves no place for ours. So `npm ci` warns and goes on, and `scripts/lib/node-version.mjs` stops every command with the way out.
 - **Cloudflare hides from its log whatever looks like a long identifier in an address**, a UUID included. The platform probe numbers its requests `c1`, `c2`…
+- **A deleted Hyperdrive configuration keeps its connections to Postgres for some 20 minutes.** Over the session pooler of a free project, which has 15 places, creating another one meanwhile fails with `EMAXCONNSESSION`. `npm run platform:probe -- --connections` counts them.
 - **`wrangler hyperdrive create` only takes the address of the database as an argument**, so while the platform probe runs it, other programs of the same machine can see it in the list of processes. It is never printed or logged.
 - **`POST /diagrams` with the `id` of someone else's diagram answers 404, and with a free one, 201.** Whoever already holds a UUID can learn that it is taken, and nothing else. It was asked for that way: the alternative is to change the id the client chose.
 - **`CONNECT` gets a 500 in plain text from the runtime**, before the Worker. It carries no detail.

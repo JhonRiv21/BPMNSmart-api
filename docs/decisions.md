@@ -51,3 +51,18 @@ Numbered, never renumbered. One that changes gets a new entry that names the old
 **D24. Proposed, not decided: sessions without an account are refused by the API.** (2026-12-31) Supabase can give anonymous sessions, whose token is as good as any other and says `is_anonymous: true`. Today the API would take one as one more user, with its 200 diagrams, and nobody could ever come back to them. They are off in a new project and have to stay off in the real one. The proposal is to refuse them in the API as well, in one line of the verifier: a switch in a dashboard can be flipped without anyone here noticing. To start without an account, a person already has the draft in their browser.
 
 **D25. A title is stored in NFC and counted in code points.** (2026-12-31) It is how Postgres counts, so both sides agree. An emoji made of several counts as several: telling them apart needs tables that change every year. It has to show something and cannot change the direction of the text around it, because share links will put it before other people.
+
+**D26. Proposed, not decided: in production, Hyperdrive over the direct connection of Supabase, limited to 10 connections.** (2026-12-31) Measured in `docs/platform-probe.md`:
+
+| Way | Result |
+|---|---|
+| Hyperdrive → direct connection | Works, also with 50 requests at once. It is IPv6 only on the free plan, and Hyperdrive reaches it |
+| Hyperdrive → session pooler | Works just as fast with a limit of 10. Without one, it takes the 15 connections the free pooler has and then most queries fail |
+| Hyperdrive → transaction pooler, without prepared statements | Every query ran out of time. The cause was not looked into; the pipelining of D3 may be it |
+| TCP → transaction pooler | Never connects: Workers do not accept the certificate of Supabase |
+
+The direct one is chosen over the session pooler, which costs the same, because it does not share those 15 places: a deleted configuration keeps its connections for some 20 minutes, and on the pooler that leaves everyone else out. Postgres takes 60 on the free plan. It is also the one Cloudflare asks for. Only the address and its binding change; prepared statements stay on.
+
+Left for the deployment: give Hyperdrive the certificate of the project and ask for `verify-full`, because by default it encrypts without checking who answers.
+
+**D27. Open: a large diagram goes over the 10 ms of CPU of the free plan.** (2026-12-31) On Cloudflare, by the direct connection, the median of saving and of reading is 5 and 4 ms with 50 KB, 10 and 13 with 500 KB, and 32 and 46 with 2 MiB, with a worst case of 64. Checking the session adds from 0 to 3. No request was cut off, and Cloudflare says it tolerates going over from time to time and not as a habit. The cost is turning the bytes into text for Postgres. The proposal is to keep the limit of 2 MiB for now, and to look at it again in B02, when the room saves and it is known how much a real diagram takes.
